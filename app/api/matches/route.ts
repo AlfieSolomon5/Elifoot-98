@@ -267,9 +267,8 @@ export async function POST(request: NextRequest) {
             } else {
               const nextYellows = Number(player.yellow_cards_season) + 1;
               await client.query(
-                `UPDATE public.players SET yellow_cards_season = yellow_cards_season + 1,
+                `UPDATE public.players SET yellow_cards_season = CASE WHEN $2 >= 5 THEN 0 ELSE $2 END,
                    suspension_matches = suspension_matches + CASE WHEN $2 >= 5 THEN 1 ELSE 0 END,
-                   yellow_cards_season = CASE WHEN $2 >= 5 THEN 0 ELSE yellow_cards_season + 1 END,
                    updated_at = now() WHERE id = $1`,
                 [player.id, nextYellows]
               );
