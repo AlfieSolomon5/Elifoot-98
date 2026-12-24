@@ -124,7 +124,8 @@ export default function Home() {
         const saved: string[] = data.tactics?.startingPlayerIds ?? [];
         const eligible = roster.filter((p) => (!p.injuryUntil || new Date(p.injuryUntil) < new Date(new Date().toDateString())) && (p.suspensionMatches ?? 0) === 0);
         const ranked = [...eligible].sort((a, b) => b.rating - a.rating);
-        const savedEligible = saved.filter((id) => eligible.some((player) => player.id === id));\n        const initial = savedEligible.length === 11 ? savedEligible : ranked.slice(0, 11).map((p) => p.id);
+        const savedEligible = saved.filter((id) => eligible.some((player) => player.id === id));
+        const initial = savedEligible.length === 11 ? savedEligible : ranked.slice(0, 11).map((p) => p.id);
         setStartingPlayerIds(initial);
         const savedSubs: string[] = data.tactics?.substitutePlayerIds ?? [];
         setSubstitutePlayerIds(savedSubs.filter((id) => eligible.some((player) => player.id === id) && !initial.includes(id)).slice(0, 5).length ? savedSubs.filter((id) => eligible.some((player) => player.id === id) && !initial.includes(id)).slice(0, 5) : ranked.filter((p) => !initial.includes(p.id)).slice(0, 5).map((p) => p.id));
