@@ -20,7 +20,7 @@ export async function GET(request: NextRequest) {
         [clubId]
       ),
       db.query(
-        `SELECT formation, strategy, starting_player_ids AS "startingPlayerIds"
+        `SELECT formation, strategy, starting_player_ids AS "startingPlayerIds", substitute_player_ids AS "substitutePlayerIds"
          FROM public.club_tactics WHERE club_id = $1`,
         [clubId]
       ),
@@ -29,7 +29,7 @@ export async function GET(request: NextRequest) {
     return NextResponse.json({
       status: "ok",
       players: club.rows,
-      tactics: saved ?? { formation: "4-4-2", strategy: "balanced", startingPlayerIds: [] },
+      tactics: saved ?? { formation: "4-4-2", strategy: "balanced", startingPlayerIds: [], substitutePlayerIds: [] },
     });
   } catch (error) {
     console.error("Tactics GET failed:", error);
@@ -42,11 +42,11 @@ export async function POST(request: NextRequest) {
   const clubId = body?.clubId;
   const formation = body?.formation;
   const strategy = body?.strategy;
-  const playerIds = body?.startingPlayerIds;
+  const playerIds = body?.startingPlayerIds;\n  const substituteIds = body?.substitutePlayerIds ?? [];
   if (typeof clubId !== "string" || !formations.includes(formation) ||
       !strategies.includes(strategy) || !Array.isArray(playerIds) ||
       playerIds.length !== 11 || new Set(playerIds).size !== 11 ||
-      playerIds.some((id: unknown) => typeof id !== "string")) {
+      playerIds.some((id: unknown) => typeof id !== "string") ||\n      !Array.isArray(substituteIds) || substituteIds.length > 5 ||\n      new Set(substituteIds).size !== substituteIds.length ||\n      substituteIds.some((id: unknown) => typeof id !== "string") ||\n      substituteIds.some((id: string) => playerIds.includes(id))) {
     return NextResponse.json({ message: "Escolhe uma formação, estratégia e exatamente 11 jogadores diferentes." }, { status: 400 });
   }
   try {
