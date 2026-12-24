@@ -20,7 +20,9 @@ export async function GET(request: NextRequest) {
         [clubId]
       ),
       db.query(
-        `SELECT formation, strategy, starting_player_ids AS "startingPlayerIds", substitute_player_ids AS "substitutePlayerIds"
+        `SELECT formation, strategy,
+                starting_player_ids AS "startingPlayerIds",
+                substitute_player_ids AS "substitutePlayerIds"
          FROM public.club_tactics WHERE club_id = $1`,
         [clubId]
       ),
@@ -42,36 +44,47 @@ export async function POST(request: NextRequest) {
   const clubId = body?.clubId;
   const formation = body?.formation;
   const strategy = body?.strategy;
-  const playerIds = body?.startingPlayerIds;\n  const substituteIds = body?.substitutePlayerIds ?? [];
+  const playerIds = body?.startingPlayerIds;
+  const substituteIds = body?.substitutePlayerIds ?? [];
+
   if (typeof clubId !== "string" || !formations.includes(formation) ||
       !strategies.includes(strategy) || !Array.isArray(playerIds) ||
       playerIds.length !== 11 || new Set(playerIds).size !== 11 ||
-      playerIds.some((id: unknown) => typeof id !== "string") ||\n      !Array.isArray(substituteIds) || substituteIds.length > 5 ||\n      new Set(substituteIds).size !== substituteIds.length ||\n      substituteIds.some((id: unknown) => typeof id !== "string") ||\n      substituteIds.some((id: string) => playerIds.includes(id))) {
-    return NextResponse.json({ message: "Escolhe uma formação, estratégia e exatamente 11 jogadores diferentes." }, { status: 400 });
+      playerIds.some((id: unknown) => typeof id !== "string") ||
+      !Array.isArray(substituteIds) || substituteIds.length > 5 ||
+      new Set(substituteIds).size !== substituteIds.length ||
+      substituteIds.some((id: unknown) => typeof id !== "string") ||
+      substituteIds.some((id: string) => playerIds.includes(id))) {
+    return NextResponse.json({ message: "Escolhe exatamente 11 titulares e até cinco suplentes diferentes." }, { status: 400 });
   }
+
   try {
+    const selectedIds = [...playerIds, ...substituteIds];
     const eligible = await db.query(
       `SELECT id FROM public.players
        WHERE club_id = $1
          AND id = ANY($2::uuid[])
          AND (injury_until IS NULL OR injury_until <= CURRENT_DATE)
          AND suspension_matches = 0`,
-      [clubId, playerIds]
+      [clubId, selectedIds]
     );
-    if (eligible.rowCount !== 11) {
-      return NextResponse.json({ message: "O onze só pode incluir jogadores do clube que estejam disponíveis, sem lesões ou castigos." }, { status: 400 });
+    if (eligible.rowCount !== selectedIds.length) {
+      return NextResponse.json({ message: "Só podes escolher jogadores do clube que estejam disponíveis, sem lesões ou castigos." }, { status: 400 });
     }
+
     await db.query(
-      `INSERT INTO public.club_tactics (club_id, formation, strategy, starting_player_ids, updated_at)
-       VALUES ($1, $2, $3, $4::uuid[], now())
+      `INSERT INTO public.club_tactics
+         (club_id, formation, strategy, starting_player_ids, substitute_player_ids, updated_at)
+       VALUES ($1, $2, $3, $4::uuid[], $5::uuid[], now())
        ON CONFLICT (club_id) DO UPDATE SET
          formation = EXCLUDED.formation,
          strategy = EXCLUDED.strategy,
          starting_player_ids = EXCLUDED.starting_player_ids,
+         substitute_player_ids = EXCLUDED.substitute_player_ids,
          updated_at = now()`,
-      [clubId, formation, strategy, playerIds]
+      [clubId, formation, strategy, playerIds, substituteIds]
     );
-    return NextResponse.json({ status: "ok", message: "Onze inicial e táticas guardados." });
+    return NextResponse.json({ status: "ok", message: "Onze inicial, suplentes e táticas guardados." });
   } catch (error) {
     console.error("Tactics POST failed:", error);
     return NextResponse.json({ message: "Não foi possível guardar as táticas." }, { status: 500 });
