@@ -34,7 +34,7 @@ export async function POST(request: NextRequest) {
       if (a.player_club_id === clubId) throw new Error("Não podes licitar um jogador do teu próprio clube.");
       if (a.current_bidder_club_id === clubId) throw new Error("Já tens o lance mais alto.");
       const current = BigInt(String(a.current_bid_cents || a.starting_bid_cents));
-      const minimum = current + (current * 5n / 100n || 1n);
+      const minimum = current + (current * BigInt(5) / BigInt(100) || BigInt(1));
       if (BigInt(bid) < minimum) throw new Error("O lance mínimo é " + minimum.toString() + " cêntimos.");
       const budget = await client.query("SELECT budget_cents FROM public.clubs WHERE id=$1 FOR UPDATE", [clubId]);
       if (!budget.rowCount || BigInt(String(budget.rows[0].budget_cents)) < BigInt(bid)) throw new Error("O clube não tem saldo suficiente.");
@@ -61,7 +61,7 @@ export async function POST(request: NextRequest) {
     const active = await client.query("SELECT a.id,a.player_id,a.seller_club_id,a.current_bid_cents,a.starting_bid_cents,a.rounds_remaining FROM public.player_auctions a JOIN public.clubs c ON c.id=a.seller_club_id WHERE a.status='active' AND c.country_code=$1 FOR UPDATE OF a", [code]);
     for (const a of active.rows) {
       const current = BigInt(String(a.current_bid_cents || a.starting_bid_cents));
-      const next = current + (current * 8n / 100n || 1n);
+      const next = current + (current * BigInt(8) / BigInt(100) || BigInt(1));
       const ai = await client.query("SELECT id FROM public.clubs WHERE country_code=$1 AND id<>$2 AND id<>$3 AND budget_cents >= $4 ORDER BY random() LIMIT 1", [code,a.seller_club_id,humanClubId,next.toString()]);
       if (ai.rowCount && Math.random() < 0.62) {
         const bidder = ai.rows[0].id;
