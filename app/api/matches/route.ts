@@ -240,6 +240,11 @@ export async function POST(request: NextRequest) {
         [match.id, homeGoals, awayGoals]
       );
 
+      const previouslySuspended = await client.query(
+        `SELECT id FROM public.players WHERE club_id = ANY($1::uuid[]) AND suspension_matches > 0`,
+        [[match.home_club_id, match.away_club_id]]
+      );
+
       // Small independent probabilities keep injuries and discipline occasional.
       for (const teamId of [match.home_club_id, match.away_club_id]) {
         const squad = await client.query(
@@ -279,12 +284,14 @@ export async function POST(request: NextRequest) {
           }
         }
       }
-      // Suspensions count down after the club completes a match.
-      await client.query(
-        `UPDATE public.players SET suspension_matches = GREATEST(0, suspension_matches - 1), updated_at = now()
-         WHERE club_id = ANY($1::uuid[]) AND suspension_matches > 0`,
-        [[match.home_club_id, match.away_club_id]]
-      );
+      // Only suspensions that existed before kick-off count down; new red/yellow bans start next match.
+      if (previouslySuspended.rowCount) {
+        await client.query(
+          `UPDATE public.players SET suspension_matches = GREATEST(0, suspension_matches - 1), updated_at = now()
+           WHERE id = ANY($1::uuid[])`,
+          [previouslySuspended.rows.map((player) => player.id)]
+        );
+      }
 
       await updateStanding(match.home_club_id, homeGoals, awayGoals);
       await updateStanding(match.away_club_id, awayGoals, homeGoals);
