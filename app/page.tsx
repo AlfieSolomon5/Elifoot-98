@@ -36,35 +36,86 @@ const squads: Record<string, Player[]> = {
   ],
 };
 const clubs = Object.keys(squads);
+const sections = ["Visão geral", "Plantel", "Calendário", "Classificação", "Finanças"];
 
 export default function Home() {
   const [club, setClub] = useState("Benfica");
+  const [section, setSection] = useState("Visão geral");
   const [played, setPlayed] = useState(0);
   const [points, setPoints] = useState(0);
   const [cash, setCash] = useState(12500000);
   const [lastResult, setLastResult] = useState("Ainda não disputaste qualquer jogo.");
   const players = useMemo(() => squads[club], [club]);
+
   function playMatch() {
     const opponents = clubs.filter((item) => item !== club);
     const opponent = opponents[Math.floor(Math.random() * opponents.length)];
     const home = Math.floor(Math.random() * 5);
     const away = Math.floor(Math.random() * 4);
-    const won = home > away;
-    const draw = home === away;
     setPlayed((n) => n + 1);
-    setPoints((n) => n + (won ? 3 : draw ? 1 : 0));
-    setCash((n) => n + (won ? 350000 : draw ? 150000 : 50000));
-    setLastResult(`${club} ${home} — ${away} ${opponent}`);
+    setPoints((n) => n + (home > away ? 3 : home === away ? 1 : 0));
+    setCash((n) => n + (home > away ? 350000 : home === away ? 150000 : 50000));
+    setLastResult(`${club}  ${home} - ${away}  ${opponent}`);
   }
+
   return (
-    <main className="game-shell">
-      <header className="topbar"><div className="brand"><span className="brand-mark">E98</span><div><h1>ELLIFOOT 98</h1><p>O futebol está nas tuas mãos</p></div></div><div className="season">ÉPOCA 1998 / 99</div></header>
-      <section className="welcome panel"><div><p className="eyebrow">CENTRO DE COMANDO</p><h2>Bem-vindo, treinador.</h2><p className="muted">Constrói uma equipa, gere o clube e escreve a tua história.</p></div><div className="manager-stamp">TREINADOR<br/><strong>PRINCIPAL</strong></div></section>
-      <section className="club-picker panel"><div><label htmlFor="club">ESCOLHE O TEU CLUBE</label><select id="club" value={club} onChange={(e) => setClub(e.target.value)}>{clubs.map((name) => <option key={name}>{name}</option>)}</select></div><div className="club-name"><span className="club-ball">⚽</span><div><strong>{club}</strong><small>Primeira Liga · Portugal</small></div></div></section>
-      <section className="stats-grid"><article className="stat panel"><span>JOGOS</span><strong>{played}</strong></article><article className="stat panel"><span>PONTOS</span><strong>{points}</strong></article><article className="stat panel"><span>TESOURARIA</span><strong>{(cash / 1000000).toFixed(2)}M €</strong></article></section>
-      <section className="content-grid"><article className="panel squad"><div className="section-heading"><div><p className="eyebrow">A TUA EQUIPA</p><h3>Plantel principal</h3></div><span className="count">{players.length} JOGADORES</span></div><div className="table-wrap"><table><thead><tr><th>JOGADOR</th><th>POSIÇÃO</th><th>IDADE</th><th>VAL.</th></tr></thead><tbody>{players.map((player) => <tr key={player.name}><td className="player-name">{player.name}</td><td>{player.position}</td><td>{player.age}</td><td><b className="rating">{player.rating}</b></td></tr>)}</tbody></table></div></article>
-      <aside className="panel match-panel"><p className="eyebrow">PRÓXIMO DESAFIO</p><h3>Jornada {played + 1}</h3><div className="pitch"><div className="pitch-circle">⚽</div><span>{club.toUpperCase()}</span></div><p className="result-label">ÚLTIMO RESULTADO</p><div className="result">{lastResult}</div><button onClick={playMatch}>DISPUTAR JOGO <span>▶</span></button><small className="hint">Simulação de demonstração — os resultados são aleatórios.</small></aside></section>
-      <footer>ELLIFOOT 98 <span>·</span> VERSÃO DE DESENVOLVIMENTO 0.1.0</footer>
+    <main className="desktop">
+      <div className="window">
+        <header className="titlebar">
+          <div className="title-left"><span className="app-icon">M</span><span>MISTER 26 — GESTÃO DO CLUBE</span></div>
+          <div className="window-controls"><span>_</span><span>□</span><span>×</span></div>
+        </header>
+        <div className="menubar"><span>Ficheiro</span><span>Clube</span><span>Competições</span><span>Mercado</span><span>Ajuda</span></div>
+        <div className="masthead">
+          <div><div className="wordmark">MISTER <b>26</b></div><div className="tagline">O TEU CLUBE. A TUA HISTÓRIA.</div></div>
+          <div className="season-box"><small>ÉPOCA EM CURSO</small><strong>1998 / 99</strong><small>PORTUGAL · 1.ª DIVISÃO</small></div>
+        </div>
+        <nav className="tabs" aria-label="Secções do jogo">
+          {sections.map((item) => <button key={item} className={section === item ? "tab active" : "tab"} onClick={() => setSection(item)}>{item}</button>)}
+        </nav>
+        <div className="workspace">
+          <aside className="sidebar">
+            <div className="side-heading">O MEU CLUBE</div>
+            <label htmlFor="club">CLUBE</label>
+            <select id="club" value={club} onChange={(e) => setClub(e.target.value)}>{clubs.map((name) => <option key={name}>{name}</option>)}</select>
+            <div className="club-crest">{club.slice(0, 1)}</div>
+            <strong className="side-club-name">{club.toUpperCase()}</strong>
+            <div className="side-rule" />
+            <div className="side-data"><span>JOGOS</span><b>{played}</b></div>
+            <div className="side-data"><span>PONTOS</span><b>{points}</b></div>
+            <div className="side-data"><span>CAIXA</span><b>{(cash / 1000000).toFixed(2)} M€</b></div>
+            <div className="side-note">ESTADO: <b>EM COMPETIÇÃO</b></div>
+          </aside>
+          <section className="main-panel">
+            <div className="panel-caption"><span>{section.toUpperCase()}</span><span>ÉPOCA 1998/99</span></div>
+            {section === "Visão geral" && <>
+              <div className="welcome-strip"><div><small>BEM-VINDO, TREINADOR</small><h1>{club}</h1><p>Prepara a equipa para o próximo desafio.</p></div><div className="manager-badge">TREINADOR<br/><b>PRINCIPAL</b></div></div>
+              <div className="two-columns">
+                <div className="inset">
+                  <h2>ÚLTIMO RESULTADO</h2><div className="scoreboard">{lastResult}</div>
+                  <h2>PRÓXIMO JOGO</h2><div className="fixture"><span>{club}</span><b>VS</b><span>ADVERSÁRIO</span></div>
+                  <button className="action-button" onClick={playMatch}>▶ &nbsp; DISPUTAR JOGO</button>
+                  <p className="demo-warning">Demonstração: resultados simulados aleatoriamente.</p>
+                </div>
+                <div className="inset">
+                  <h2>RESUMO DA ÉPOCA</h2>
+                  <div className="summary-row"><span>Jogos disputados</span><b>{played}</b></div>
+                  <div className="summary-row"><span>Pontos conquistados</span><b>{points}</b></div>
+                  <div className="summary-row"><span>Jogadores no plantel</span><b>{players.length}</b></div>
+                  <div className="summary-row"><span>Orçamento disponível</span><b>{(cash / 1000000).toFixed(2)} M€</b></div>
+                  <div className="news-box"><b>NOTÍCIA DO CLUBE</b><p>O treinador prepara a equipa para uma nova jornada.</p></div>
+                </div>
+              </div>
+            </>}
+            {section === "Plantel" && <div className="inset table-inset"><h2>PLANTEL PRINCIPAL — {players.length} JOGADORES</h2><table><thead><tr><th>JOGADOR</th><th>POSIÇÃO</th><th>IDADE</th><th>VAL.</th></tr></thead><tbody>{players.map((player) => <tr key={player.name}><td><b>{player.name}</b></td><td>{player.position}</td><td>{player.age}</td><td className="rating-cell">{player.rating}</td></tr>)}</tbody></table></div>}
+            {section === "Calendário" && <div className="inset"><h2>CALENDÁRIO DE JOGOS</h2><div className="summary-row"><span>Jornada {played + 1}</span><b>{club} — Adversário</b></div><div className="summary-row"><span>Estado</span><b>Por disputar</b></div><button className="action-button" onClick={playMatch}>▶ &nbsp; SIMULAR PRÓXIMO JOGO</button></div>}
+            {section === "Classificação" && <div className="inset table-inset"><h2>CLASSIFICAÇÃO — DEMONSTRAÇÃO</h2><table><thead><tr><th>#</th><th>CLUBE</th><th>J</th><th>P</th></tr></thead><tbody>{clubs.map((name, i) => <tr key={name}><td>{i + 1}</td><td><b>{name}</b></td><td>{name === club ? played : 0}</td><td>{name === club ? points : 0}</td></tr>)}</tbody></table></div>}
+            {section === "Finanças" && <div className="inset"><h2>TESOURARIA DO CLUBE</h2><div className="finance-total">{(cash / 1000000).toFixed(2)} M€</div><div className="summary-row"><span>Saldo disponível</span><b>{cash.toLocaleString("pt-PT")} €</b></div><div className="summary-row"><span>Receitas de jogos</span><b>Incluídas no saldo</b></div></div>}
+          </section>
+        </div>
+        <footer className="statusbar"><span>PRONTO</span><span>MISTER 26 · VERSÃO 0.2.0 · INTERFACE RETRO</span></footer>
+      </div>
+      <div className="desktop-footer">MISTER 26 © 2026 <span>·</span> UM JOGO DE GESTÃO DE FUTEBOL</div>
     </main>
   );
 }
