@@ -2,7 +2,8 @@
 
 import { useEffect, useMemo, useState } from "react";
 
-type Player = { id: string; name: string; position: string; rating: number; age: number; shirtNumber?: number; injuryUntil?: string | null; suspensionMatches?: number; yellowCards?: number; redCards?: number };\ntype TacticPlayer = { id: string; name: string; position: string; rating: number; shirtNumber: number | null; injuryUntil: string | null; suspensionMatches: number };
+type Player = { id: string; name: string; position: string; rating: number; age: number; shirtNumber?: number; injuryUntil?: string | null; suspensionMatches?: number; yellowCards?: number; redCards?: number };
+type TacticPlayer = { id: string; name: string; position: string; rating: number; shirtNumber: number | null; injuryUntil: string | null; suspensionMatches: number };
 type Club = {
   id: string; name: string; shortName: string; city: string | null; stadium: string | null;
   budgetCents: string; country: string; countryCode: string; division: number; players: Player[];
@@ -39,7 +40,14 @@ export default function Home() {
   const [lastResult, setLastResult] = useState("Ainda não disputaste qualquer jogo.");
   const [fixtures, setFixtures] = useState<Fixture[]>([]);
   const [standings, setStandings] = useState<Standing[]>([]);
-  const [matchBusy, setMatchBusy] = useState(false);\n  const [tacticPlayers, setTacticPlayers] = useState<TacticPlayer[]>([]);\n  const [startingPlayerIds, setStartingPlayerIds] = useState<string[]>([]);\n  const [substitutePlayerIds, setSubstitutePlayerIds] = useState<string[]>([]);\n  const [formation, setFormation] = useState("4-4-2");\n  const [strategy, setStrategy] = useState("balanced");\n  const [tacticsMessage, setTacticsMessage] = useState("");\n  const [tacticsBusy, setTacticsBusy] = useState(false);
+  const [matchBusy, setMatchBusy] = useState(false);
+  const [tacticPlayers, setTacticPlayers] = useState<TacticPlayer[]>([]);
+  const [startingPlayerIds, setStartingPlayerIds] = useState<string[]>([]);
+  const [substitutePlayerIds, setSubstitutePlayerIds] = useState<string[]>([]);
+  const [formation, setFormation] = useState("4-4-2");
+  const [strategy, setStrategy] = useState("balanced");
+  const [tacticsMessage, setTacticsMessage] = useState("");
+  const [tacticsBusy, setTacticsBusy] = useState(false);
 
   useEffect(() => {
     let active = true;
@@ -115,7 +123,11 @@ export default function Home() {
         setStrategy(data.tactics?.strategy ?? "balanced");
         const saved: string[] = data.tactics?.startingPlayerIds ?? [];
         const eligible = roster.filter((p) => (!p.injuryUntil || new Date(p.injuryUntil) < new Date(new Date().toDateString())) && (p.suspensionMatches ?? 0) === 0);
-        const ranked = [...eligible].sort((a, b) => b.rating - a.rating);\n        const initial = saved.length === 11 ? saved : ranked.slice(0, 11).map((p) => p.id);\n        setStartingPlayerIds(initial);\n        const savedSubs: string[] = data.tactics?.substitutePlayerIds ?? [];\n        setSubstitutePlayerIds(savedSubs.length ? savedSubs : ranked.filter((p) => !initial.includes(p.id)).slice(0, 5).map((p) => p.id));
+        const ranked = [...eligible].sort((a, b) => b.rating - a.rating);
+        const initial = saved.length === 11 ? saved : ranked.slice(0, 11).map((p) => p.id);
+        setStartingPlayerIds(initial);
+        const savedSubs: string[] = data.tactics?.substitutePlayerIds ?? [];
+        setSubstitutePlayerIds(savedSubs.length ? savedSubs : ranked.filter((p) => !initial.includes(p.id)).slice(0, 5).map((p) => p.id));
       })
       .catch((error) => { if (active) setTacticsMessage(error.message); });
     return () => { active = false; };
@@ -127,7 +139,11 @@ export default function Home() {
       : current.length < 11 ? [...current, playerId] : current);
   }
 
-  function toggleSubstitute(playerId: string) {\n    setSubstitutePlayerIds((current) => current.includes(playerId) ? current.filter((id) => id !== playerId) : current.length < 5 && !startingPlayerIds.includes(playerId) ? [...current, playerId] : current);\n  }\n\n  async function saveTactics() {
+  function toggleSubstitute(playerId: string) {
+    setSubstitutePlayerIds((current) => current.includes(playerId) ? current.filter((id) => id !== playerId) : current.length < 5 && !startingPlayerIds.includes(playerId) ? [...current, playerId] : current);
+  }
+
+  async function saveTactics() {
     if (!selectedClub || startingPlayerIds.length !== 11) {
       setTacticsMessage("Tens de escolher exatamente 11 jogadores.");
       return;
