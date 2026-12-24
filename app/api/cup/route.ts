@@ -17,7 +17,7 @@ async function prepareCup(client:PoolClient, code:string){
   let comp=await client.query("SELECT id FROM public.competitions WHERE country=$1 AND competition_type='cup' LIMIT 1",[country]);
   let competitionId:string;
   if(!comp.rowCount){
-    const inserted=await client.query("INSERT INTO public.competitions(name,country,competition_type,tier) VALUES($1,$2,'cup',NULL) RETURNING id",[cupNames[code],country]);
+    const inserted=await client.query("INSERT INTO public.competitions(name,country,competition_type,tier) VALUES($1,$2,'cup',1) RETURNING id",[cupNames[code],country]);
     competitionId=inserted.rows[0].id;
   } else competitionId=comp.rows[0].id;
   const previous=await client.query("SELECT name FROM public.seasons WHERE competition_id=$1 ORDER BY start_date DESC NULLS LAST,created_at DESC LIMIT 1",[competitionId]);
