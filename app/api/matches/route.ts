@@ -118,7 +118,9 @@ async function teamStrength(client: PoolClient, clubId: string) {
        COALESCE(AVG(overall) FILTER (WHERE position IN ('FW','MF')), 50)::float AS attack,
        COALESCE(AVG(overall) FILTER (WHERE position IN ('DF','GK')), 50)::float AS defence,
        COALESCE(AVG(overall), 50)::float AS overall
-     FROM public.players WHERE club_id = $1`,
+     FROM public.players WHERE club_id = $1
+       AND (injury_until IS NULL OR injury_until <= CURRENT_DATE)
+       AND suspension_matches = 0`,
     [clubId]
   );
   return result.rows[0] as { attack: number; defence: number; overall: number };
@@ -227,6 +229,54 @@ export async function POST(request: NextRequest) {
          WHERE id = $1`,
         [match.id, homeGoals, awayGoals]
       );
+
+      // Suspensions count down after the club completes a match.
+      await client.query(
+        `UPDATE public.players SET suspension_matches = GREATEST(0, suspension_matches - 1), updated_at = now()
+         WHERE club_id = ANY($1::uuid[]) AND suspension_matches > 0`,
+        [[match.home_club_id, match.away_club_id]]
+      );
+
+      // Small independent probabilities keep injuries and discipline occasional.
+      for (const teamId of [match.home_club_id, match.away_club_id]) {
+        const squad = await client.query(
+          `SELECT id, yellow_cards_season FROM public.players
+           WHERE club_id = $1
+             AND (injury_until IS NULL OR injury_until <= CURRENT_DATE)
+             AND suspension_matches = 0
+           ORDER BY id`,
+          [teamId]
+        );
+        for (const player of squad.rows) {
+          const roll = Math.random();
+          if (roll < 0.008) {
+            const days = 7 + Math.floor(Math.random() * 35);
+            await client.query(
+              `UPDATE public.players SET injury_until = CURRENT_DATE + ($2 * INTERVAL '1 day'), updated_at = now()
+               WHERE id = $1`,
+              [player.id, days]
+            );
+          } else if (roll < 0.038) {
+            const red = Math.random() < 0.06;
+            if (red) {
+              await client.query(
+                `UPDATE public.players SET red_cards_season = red_cards_season + 1,
+                   suspension_matches = suspension_matches + 2, updated_at = now() WHERE id = $1`,
+                [player.id]
+              );
+            } else {
+              const nextYellows = Number(player.yellow_cards_season) + 1;
+              await client.query(
+                `UPDATE public.players SET yellow_cards_season = yellow_cards_season + 1,
+                   suspension_matches = suspension_matches + CASE WHEN $2 >= 5 THEN 1 ELSE 0 END,
+                   yellow_cards_season = CASE WHEN $2 >= 5 THEN 0 ELSE yellow_cards_season + 1 END,
+                   updated_at = now() WHERE id = $1`,
+                [player.id, nextYellows]
+              );
+            }
+          }
+        }
+      }
       await updateStanding(match.home_club_id, homeGoals, awayGoals);
       await updateStanding(match.away_club_id, awayGoals, homeGoals);
 
