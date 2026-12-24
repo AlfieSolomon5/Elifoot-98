@@ -351,7 +351,7 @@ export default function Home() {
               {cupData?.winner && <div className="welcome-strip"><div><small>VENCEDOR DA TAÇA</small><h1>{cupData.winner}</h1></div></div>}
               <div className="summary-row"><span>Época</span><b>{cupData?.seasonName ?? "A carregar..."}</b></div>
               {[1,2,3,4,5].map((round) => {
-                const roundNames: Record<number,string> = {1:"Dezasseis-avos (32 clubes)",2:"Oitavos-de-final",3:"Quartos-de-final",4:"Meias-finais",5:"Final"};
+                const roundNames: Record<number,string> = {1:"1.ª eliminatória (32 clubes)",2:"Oitavos-de-final",3:"Quartos-de-final",4:"Meias-finais",5:"Final"};
                 const games = cupData?.matches.filter((match) => match.round === round) ?? [];
                 return <div key={round} className="cup-round">
                   <h2>{roundNames[round]}</h2>
