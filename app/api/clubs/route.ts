@@ -25,7 +25,11 @@ export async function GET() {
                'position', p.position,
                'shirtNumber', p.shirt_number,
                'rating', p.overall,
-               'age', EXTRACT(YEAR FROM AGE(DATE '1998-07-01', p.birth_date))::int
+               'age', EXTRACT(YEAR FROM AGE(DATE '1998-07-01', p.birth_date))::int,
+               'injuryUntil', p.injury_until,
+               'suspensionMatches', p.suspension_matches,
+               'yellowCards', p.yellow_cards_season,
+               'redCards', p.red_cards_season
              ) ORDER BY p.shirt_number NULLS LAST, p.full_name
            ) FILTER (WHERE p.id IS NOT NULL),
            '[]'::json
