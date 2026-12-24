@@ -213,8 +213,6 @@ async function simulateMatchTimeline(
         const desc=`Substituição por lesão: sai ${outgoing.name}, entra ${incoming.name}.`;
         const sub={minute:event.minute,clubId:team.clubId,playerId:outgoing.id,relatedPlayerId:incoming.id,type:"substitution",description:desc,details:{reason:"injury"}};
         timeline.push(sub);
-        await client.query(`INSERT INTO public.match_events(match_id,minute,club_id,player_id,related_player_id,event_type,description,details) VALUES($1,$2,$3,$4,$5,$6,$7,$8)`,
-          [match.id,sub.minute,sub.clubId,sub.playerId,sub.relatedPlayerId,sub.type,sub.description,sub.details]);
       }
     }
     if(event.type==="substitution" && event.playerId && event.relatedPlayerId && team.subs<5 && team.active.has(event.playerId) && !team.used.has(event.relatedPlayerId)){
