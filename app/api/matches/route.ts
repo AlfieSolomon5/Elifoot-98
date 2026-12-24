@@ -117,7 +117,9 @@ async function teamStrength(client: PoolClient, clubId: string) {
     `SELECT
        COALESCE(AVG(overall) FILTER (WHERE position IN ('FW','MF')), 50)::float AS attack,
        COALESCE(AVG(overall) FILTER (WHERE position IN ('DF','GK')), 50)::float AS defence,
-       COALESCE(AVG(overall), 50)::float AS overall
+       COALESCE(AVG(overall), 50)::float AS overall,
+       COALESCE((SELECT t.strategy FROM public.club_tactics t WHERE t.club_id = $1), 'balanced') AS strategy,
+       COALESCE((SELECT t.formation FROM public.club_tactics t WHERE t.club_id = $1), '4-4-2') AS formation
      FROM public.players p WHERE p.club_id = $1
        AND (p.injury_until IS NULL OR p.injury_until <= CURRENT_DATE)
        AND p.suspension_matches = 0
@@ -125,7 +127,7 @@ async function teamStrength(client: PoolClient, clubId: string) {
             OR p.id = ANY((SELECT t.starting_player_ids FROM public.club_tactics t WHERE t.club_id = p.club_id)))`,
     [clubId]
   );
-  return result.rows[0] as { attack: number; defence: number; overall: number };
+  return result.rows[0] as { attack: number; defence: number; overall: number; strategy: string; formation: string };
 }
 
 export async function GET(request: NextRequest) {
@@ -220,8 +222,14 @@ export async function POST(request: NextRequest) {
         teamStrength(client, match.home_club_id),
         teamStrength(client, match.away_club_id),
       ]);
-      const homeXg = clamp(1.25 + (home.attack - away.defence) * 0.035 + 0.22, 0.25, 3.4);
-      const awayXg = clamp(1.05 + (away.attack - home.defence) * 0.035, 0.2, 3.1);
+      const attackBonus = (team: { strategy: string; formation: string }) =>
+        (team.strategy === "attacking" ? 0.22 : team.strategy === "counter" ? 0.12 : team.strategy === "defensive" ? -0.12 : 0) +
+        (team.formation === "4-3-3" ? 0.12 : team.formation === "3-5-2" ? 0.06 : 0);
+      const defenceBonus = (team: { strategy: string; formation: string }) =>
+        (team.strategy === "defensive" ? 0.22 : team.strategy === "attacking" ? -0.12 : 0) +
+        (team.formation === "5-3-2" ? 0.18 : team.formation === "3-5-2" ? 0.05 : 0);
+      const homeXg = clamp(1.25 + (home.attack - away.defence) * 0.035 + 0.22 + attackBonus(home) - defenceBonus(away), 0.25, 3.4);
+      const awayXg = clamp(1.05 + (away.attack - home.defence) * 0.035 + attackBonus(away) - defenceBonus(home), 0.2, 3.1);
       const homeGoals = poisson(homeXg);
       const awayGoals = poisson(awayXg);
 
