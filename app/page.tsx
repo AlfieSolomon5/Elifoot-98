@@ -2,91 +2,112 @@
 
 import { useEffect, useMemo, useState } from "react";
 
-type Player = { id?: string; name: string; position: string; rating: number; age: number; shirtNumber?: number };
-type Club = { id: string; name: string; shortName: string; city: string | null; stadium: string | null; budgetCents: string; players: Player[] };
-const squads: Record<string, Player[]> = {
-  Benfica: [
-    { name: "Rui Costa", position: "MF", rating: 91, age: 26 },
-    { name: "João Pinto", position: "FW", rating: 88, age: 26 },
-    { name: "Michel Preud’homme", position: "GK", rating: 92, age: 39 },
-    { name: "André Cruz", position: "DF", rating: 84, age: 30 },
-  ],
-  Porto: [
-    { name: "Jardel", position: "FW", rating: 92, age: 24 },
-    { name: "Drulović", position: "MF", rating: 86, age: 30 },
-    { name: "Jorge Costa", position: "DF", rating: 88, age: 26 },
-    { name: "Vítor Baía", position: "GK", rating: 90, age: 28 },
-  ],
-  Sporting: [
-    { name: "Peter Schmeichel", position: "GK", rating: 93, age: 34 },
-    { name: "Beto", position: "DF", rating: 86, age: 22 },
-    { name: "Pedro Barbosa", position: "MF", rating: 88, age: 26 },
-    { name: "Iordanov", position: "FW", rating: 85, age: 30 },
-  ],
-  Boavista: [
-    { name: "Litos", position: "DF", rating: 84, age: 24 },
-    { name: "Ernesto", position: "MF", rating: 83, age: 27 },
-    { name: "Martelinho", position: "FW", rating: 85, age: 25 },
-    { name: "Ricardo", position: "GK", rating: 82, age: 24 },
-  ],
-  Braga: [
-    { name: "Quim", position: "GK", rating: 82, age: 22 },
-    { name: "Barroso", position: "MF", rating: 84, age: 26 },
-    { name: "Chiquinho", position: "FW", rating: 81, age: 25 },
-    { name: "Nuno Frechaut", position: "DF", rating: 80, age: 21 },
-  ],
+type Player = { id: string; name: string; position: string; rating: number; age: number; shirtNumber?: number };
+type Club = {
+  id: string; name: string; shortName: string; city: string | null; stadium: string | null;
+  budgetCents: string; country: string; countryCode: string; division: number; players: Player[];
 };
-const sections = ["Visão geral", "Plantel", "Calendário", "Classificação", "Finanças"];
+type MarketPlayer = {
+  id: string; playerName: string; position: string; overall: number; potential: number;
+  marketValueCents: string; wageCents: string; transferListed: boolean;
+  clubId: string; clubName: string; country: string; division: number;
+};
+const sections = ["Visão geral", "Plantel", "Calendário", "Classificação", "Finanças", "Mercado"];
 const positionNames: Record<string, string> = { GK: "Guarda-redes", DF: "Defesa", MF: "Médio", FW: "Avançado" };
+const countries = [
+  { code: "PT", name: "Portugal" }, { code: "ES", name: "Espanha" },
+  { code: "IT", name: "Itália" }, { code: "EN", name: "Inglaterra" }, { code: "DE", name: "Alemanha" },
+];
+const money = (cents: string | number) =>
+  (Number(cents || 0) / 100).toLocaleString("pt-PT", { style: "currency", currency: "EUR", maximumFractionDigits: 0 });
 
 export default function Home() {
-  const [club, setClub] = useState("Benfica");
+  const [club, setClub] = useState("");
+  const [countryCode, setCountryCode] = useState("PT");
+  const [division, setDivision] = useState(3);
   const [section, setSection] = useState("Visão geral");
   const [clubData, setClubData] = useState<Club[]>([]);
+  const [marketPlayers, setMarketPlayers] = useState<MarketPlayer[]>([]);
   const [dataSource, setDataSource] = useState<"loading" | "database" | "demo">("loading");
+  const [marketMessage, setMarketMessage] = useState("");
+  const [marketBusy, setMarketBusy] = useState("");
   const [played, setPlayed] = useState(0);
   const [points, setPoints] = useState(0);
-  const [cash, setCash] = useState(12500000);
+  const [cash, setCash] = useState(0);
   const [lastResult, setLastResult] = useState("Ainda não disputaste qualquer jogo.");
 
   useEffect(() => {
     let active = true;
-    fetch("/api/clubs")
-      .then((response) => {
-        if (!response.ok) throw new Error("API indisponível");
-        return response.json();
+    Promise.all([fetch("/api/clubs"), fetch("/api/market")])
+      .then(async ([clubsResponse, marketResponse]) => {
+        if (!clubsResponse.ok || !marketResponse.ok) throw new Error("API indisponível");
+        return Promise.all([clubsResponse.json(), marketResponse.json()]);
       })
-      .then((data) => {
+      .then(([clubs, market]) => {
         if (!active) return;
-        setClubData(data.clubs ?? []);
+        const loadedClubs: Club[] = clubs.clubs ?? [];
+        setClubData(loadedClubs);
+        setMarketPlayers(market.players ?? []);
+        const startingClub = loadedClubs.find((item) => item.countryCode === "PT" && item.division === 3);
+        if (startingClub) setClub(startingClub.name);
         setDataSource("database");
       })
-      .catch(() => {
-        if (active) setDataSource("demo");
-      });
+      .catch(() => { if (active) setDataSource("demo"); });
     return () => { active = false; };
   }, []);
 
-  const clubNames = clubData.length ? clubData.map((item) => item.name) : Object.keys(squads);
-  const selectedClub = clubData.find((item) => item.name === club);
-  const players = useMemo(
-    () => selectedClub?.players ?? squads[club] ?? [],
-    [selectedClub, club]
+  const availableClubs = useMemo(
+    () => clubData.filter((item) => item.countryCode === countryCode && item.division === division),
+    [clubData, countryCode, division]
   );
+  const selectedClub = clubData.find((item) => item.name === club) ?? availableClubs[0];
+  const players = selectedClub?.players ?? [];
+  const visibleMarketPlayers = marketPlayers.filter((player) => player.clubId !== selectedClub?.id);
+
+  useEffect(() => {
+    if (availableClubs.length && !availableClubs.some((item) => item.name === club)) {
+      setClub(availableClubs[0].name);
+    }
+  }, [availableClubs, club]);
 
   useEffect(() => {
     if (selectedClub) setCash(Number(selectedClub.budgetCents) / 100);
-  }, [selectedClub?.id]);
+  }, [selectedClub?.id, selectedClub?.budgetCents]);
 
   function playMatch() {
-    const opponents = clubNames.filter((item) => item !== club);
-    const opponent = opponents[Math.floor(Math.random() * opponents.length)] ?? "Adversário";
+    const opponents = availableClubs.filter((item) => item.id !== selectedClub?.id);
+    const opponent = opponents[Math.floor(Math.random() * opponents.length)]?.name ?? "Adversário";
     const home = Math.floor(Math.random() * 5);
     const away = Math.floor(Math.random() * 4);
     setPlayed((n) => n + 1);
     setPoints((n) => n + (home > away ? 3 : home === away ? 1 : 0));
     setCash((n) => n + (home > away ? 350000 : home === away ? 150000 : 50000));
     setLastResult(`${club}  ${home} - ${away}  ${opponent}`);
+  }
+
+  async function makeOffer(player: MarketPlayer) {
+    if (!selectedClub) return;
+    setMarketBusy(player.id);
+    setMarketMessage("");
+    try {
+      const response = await fetch("/api/market", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          playerId: player.id,
+          buyingClubId: selectedClub.id,
+          offerAmountCents: Number(player.marketValueCents),
+          wageOfferCents: Number(player.wageCents),
+        }),
+      });
+      const result = await response.json();
+      if (!response.ok) throw new Error(result.message || "Não foi possível enviar a proposta.");
+      setMarketMessage(`Proposta enviada por ${player.playerName}. Aguarda a resposta do clube.`);
+    } catch (error) {
+      setMarketMessage(error instanceof Error ? error.message : "Erro ao enviar proposta.");
+    } finally {
+      setMarketBusy("");
+    }
   }
 
   return (
@@ -99,7 +120,7 @@ export default function Home() {
         <div className="menubar"><span>Ficheiro</span><span>Clube</span><span>Competições</span><span>Mercado</span><span>Ajuda</span></div>
         <div className="masthead">
           <div><div className="wordmark">MISTER <b>26</b></div><div className="tagline">O TEU CLUBE. A TUA HISTÓRIA.</div></div>
-          <div className="season-box"><small>ÉPOCA EM CURSO</small><strong>1998 / 99</strong><small>PORTUGAL · 1.ª DIVISÃO</small></div>
+          <div className="season-box"><small>ÉPOCA EM CURSO</small><strong>1998 / 99</strong><small>{selectedClub?.country.toUpperCase() ?? "PORTUGAL"} · {selectedClub?.division ?? 3}.ª DIVISÃO</small></div>
         </div>
         <nav className="tabs" aria-label="Secções do jogo">
           {sections.map((item) => <button key={item} className={section === item ? "tab active" : "tab"} onClick={() => setSection(item)}>{item}</button>)}
@@ -107,26 +128,36 @@ export default function Home() {
         <div className="workspace">
           <aside className="sidebar">
             <div className="side-heading">O MEU CLUBE</div>
+            <label htmlFor="country">PAÍS</label>
+            <select id="country" value={countryCode} onChange={(e) => setCountryCode(e.target.value)}>
+              {countries.map((item) => <option key={item.code} value={item.code}>{item.name}</option>)}
+            </select>
+            <label htmlFor="division">DIVISÃO</label>
+            <select id="division" value={division} onChange={(e) => setDivision(Number(e.target.value))}>
+              <option value={1}>1.ª Divisão</option><option value={2}>2.ª Divisão</option><option value={3}>3.ª Divisão</option>
+            </select>
             <label htmlFor="club">CLUBE</label>
-            <select id="club" value={club} onChange={(e) => setClub(e.target.value)}>{clubNames.map((name) => <option key={name}>{name}</option>)}</select>
-            <div className="club-crest">{club.slice(0, 1)}</div>
-            <strong className="side-club-name">{club.toUpperCase()}</strong>
+            <select id="club" value={selectedClub?.name ?? ""} onChange={(e) => setClub(e.target.value)}>
+              {availableClubs.map((item) => <option key={item.id} value={item.name}>{item.name}</option>)}
+            </select>
+            <div className="club-crest">{(selectedClub?.name ?? "M").slice(0, 1)}</div>
+            <strong className="side-club-name">{(selectedClub?.name ?? "A CARREGAR").toUpperCase()}</strong>
             <div className="side-rule" />
             <div className="side-data"><span>JOGOS</span><b>{played}</b></div>
             <div className="side-data"><span>PONTOS</span><b>{points}</b></div>
             <div className="side-data"><span>CAIXA</span><b>{(cash / 1000000).toFixed(2)} M€</b></div>
-            <div className="side-note">DADOS: <b>{dataSource === "database" ? "NEON" : dataSource === "loading" ? "A CARREGAR" : "DEMONSTRAÇÃO"}</b></div>
+            <div className="side-note">DADOS: <b>{dataSource === "database" ? "NEON" : dataSource === "loading" ? "A CARREGAR" : "SEM LIGAÇÃO"}</b></div>
           </aside>
           <section className="main-panel">
             <div className="panel-caption"><span>{section.toUpperCase()}</span><span>ÉPOCA 1998/99</span></div>
             {section === "Visão geral" && <>
-              <div className="welcome-strip"><div><small>BEM-VINDO, TREINADOR</small><h1>{club}</h1><p>Prepara a equipa para o próximo desafio.</p></div><div className="manager-badge">TREINADOR<br/><b>PRINCIPAL</b></div></div>
+              <div className="welcome-strip"><div><small>BEM-VINDO, TREINADOR</small><h1>{selectedClub?.name ?? "Mister 26"}</h1><p>A tua carreira começa na terceira divisão.</p></div><div className="manager-badge">TREINADOR<br/><b>PRINCIPAL</b></div></div>
               <div className="two-columns">
                 <div className="inset">
                   <h2>ÚLTIMO RESULTADO</h2><div className="scoreboard">{lastResult}</div>
-                  <h2>PRÓXIMO JOGO</h2><div className="fixture"><span>{club}</span><b>VS</b><span>ADVERSÁRIO</span></div>
-                  <button className="action-button" onClick={playMatch}>▶ &nbsp; DISPUTAR JOGO</button>
-                  <p className="demo-warning">Simulação provisória: os resultados ainda não ficam gravados.</p>
+                  <h2>PRÓXIMO JOGO</h2><div className="fixture"><span>{selectedClub?.name ?? "O teu clube"}</span><b>VS</b><span>ADVERSÁRIO</span></div>
+                  <button className="action-button" onClick={playMatch} disabled={!selectedClub}>▶ &nbsp; DISPUTAR JOGO</button>
+                  <p className="demo-warning">Motor de jogo provisório: os resultados ainda não ficam gravados.</p>
                 </div>
                 <div className="inset">
                   <h2>RESUMO DA ÉPOCA</h2>
@@ -138,13 +169,27 @@ export default function Home() {
                 </div>
               </div>
             </>}
-            {section === "Plantel" && <div className="inset table-inset"><h2>PLANTEL PRINCIPAL — {players.length} JOGADORES</h2><table><thead><tr><th>JOGADOR</th><th>POSIÇÃO</th><th>IDADE</th><th>VAL.</th></tr></thead><tbody>{players.map((player) => <tr key={player.id ?? player.name}><td><b>{player.name}</b></td><td>{positionNames[player.position] ?? player.position}</td><td>{player.age}</td><td className="rating-cell">{player.rating}</td></tr>)}</tbody></table></div>}
-            {section === "Calendário" && <div className="inset"><h2>CALENDÁRIO DE JOGOS</h2><div className="summary-row"><span>Jornada {played + 1}</span><b>{club} — Adversário</b></div><div className="summary-row"><span>Estado</span><b>Por disputar</b></div><button className="action-button" onClick={playMatch}>▶ &nbsp; SIMULAR PRÓXIMO JOGO</button></div>}
-            {section === "Classificação" && <div className="inset table-inset"><h2>CLASSIFICAÇÃO — DEMONSTRAÇÃO</h2><table><thead><tr><th>#</th><th>CLUBE</th><th>J</th><th>P</th></tr></thead><tbody>{clubNames.map((name, i) => <tr key={name}><td>{i + 1}</td><td><b>{name}</b></td><td>{name === club ? played : 0}</td><td>{name === club ? points : 0}</td></tr>)}</tbody></table></div>}
-            {section === "Finanças" && <div className="inset"><h2>TESOURARIA DO CLUBE</h2><div className="finance-total">{(cash / 1000000).toFixed(2)} M€</div><div className="summary-row"><span>Saldo disponível</span><b>{cash.toLocaleString("pt-PT")} €</b></div><div className="summary-row"><span>Receitas de jogos</span><b>Incluídas no saldo</b></div></div>}
+            {section === "Plantel" && <div className="inset table-inset"><h2>PLANTEL PRINCIPAL — {players.length} JOGADORES</h2><table><thead><tr><th>JOGADOR</th><th>POSIÇÃO</th><th>IDADE</th><th>VAL.</th></tr></thead><tbody>{players.map((player) => <tr key={player.id}><td><b>{player.name}</b></td><td>{positionNames[player.position] ?? player.position}</td><td>{player.age}</td><td className="rating-cell">{player.rating}</td></tr>)}</tbody></table></div>}
+            {section === "Calendário" && <div className="inset"><h2>CALENDÁRIO DE JOGOS</h2><div className="summary-row"><span>Jornada {played + 1}</span><b>{selectedClub?.name} — Adversário</b></div><div className="summary-row"><span>Estado</span><b>Por disputar</b></div><button className="action-button" onClick={playMatch}>▶ &nbsp; SIMULAR PRÓXIMO JOGO</button></div>}
+            {section === "Classificação" && <div className="inset table-inset"><h2>CLASSIFICAÇÃO — {selectedClub?.country.toUpperCase()} · {division}.ª DIVISÃO</h2><table><thead><tr><th>#</th><th>CLUBE</th><th>J</th><th>P</th></tr></thead><tbody>{availableClubs.map((item, i) => <tr key={item.id}><td>{i + 1}</td><td><b>{item.name}</b></td><td>{item.id === selectedClub?.id ? played : 0}</td><td>{item.id === selectedClub?.id ? points : 0}</td></tr>)}</tbody></table></div>}
+            {section === "Finanças" && <div className="inset"><h2>TESOURARIA DO CLUBE</h2><div className="finance-total">{(cash / 1000000).toFixed(2)} M€</div><div className="summary-row"><span>Saldo disponível</span><b>{cash.toLocaleString("pt-PT")} €</b></div><div className="summary-row"><span>Orçamento para transferências</span><b>{money(selectedClub?.budgetCents ?? 0)}</b></div></div>}
+            {section === "Mercado" && <div className="inset table-inset">
+              <h2>MERCADO DE TRANSFERÊNCIAS — JOGADORES DISPONÍVEIS</h2>
+              <p>Escolhe um jogador e apresenta uma proposta ao clube vendedor. Os valores são indicativos.</p>
+              {marketMessage && <div className="news-box"><b>INFORMAÇÃO</b><p>{marketMessage}</p></div>}
+              <table><thead><tr><th>JOGADOR</th><th>CLUBE</th><th>DIV.</th><th>VALOR</th><th>QUAL.</th><th>PROPOSTA</th></tr></thead>
+                <tbody>{visibleMarketPlayers.slice(0, 80).map((player) => <tr key={player.id}>
+                  <td><b>{player.playerName}</b><br/><small>{positionNames[player.position] ?? player.position}</small></td>
+                  <td>{player.clubName}<br/><small>{player.country}</small></td><td>{player.division}.ª</td>
+                  <td>{money(player.marketValueCents)}</td><td className="rating-cell">{player.overall}</td>
+                  <td><button className="action-button" disabled={marketBusy === player.id || !selectedClub} onClick={() => makeOffer(player)}>{marketBusy === player.id ? "A ENVIAR..." : "PROPOR"}</button></td>
+                </tr>)}</tbody>
+              </table>
+              <p className="demo-warning">As propostas ficam registadas na base de dados. A resposta automática dos clubes e a conclusão das transferências serão implementadas na próxima etapa.</p>
+            </div>}
           </section>
         </div>
-        <footer className="statusbar"><span>PRONTO</span><span>MISTER 26 · VERSÃO 0.3.0 · INTERFACE RETRO</span></footer>
+        <footer className="statusbar"><span>PRONTO</span><span>MISTER 26 · VERSÃO 0.4.0 · INTERFACE RETRO</span></footer>
       </div>
       <div className="desktop-footer">MISTER 26 © 2026 <span>·</span> UM JOGO DE GESTÃO DE FUTEBOL</div>
     </main>
