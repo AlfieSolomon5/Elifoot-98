@@ -297,9 +297,21 @@ export async function GET(request: NextRequest) {
          ORDER BY s.points DESC, (s.goals_for - s.goals_against) DESC, s.goals_for DESC, c.name`,
         [seasonId]
       ),
+      client.query(
+        `SELECT e.minute, e.event_type AS type, e.description, e.club_id AS "clubId"
+         FROM public.match_events e
+         WHERE e.match_id = (
+           SELECT m.id FROM public.matches m
+           WHERE m.season_id = $1 AND m.status = 'played'
+             AND (m.home_club_id = $2 OR m.away_club_id = $2)
+           ORDER BY m.played_at DESC NULLS LAST LIMIT 1
+         )
+         ORDER BY e.minute, e.created_at`,
+        [seasonId, clubId]
+      ),
     ]);
     await client.query("COMMIT");
-    return NextResponse.json({ status: "ok", club, fixtures: fixtures.rows, standings: table.rows });
+    return NextResponse.json({ status: "ok", club, fixtures: fixtures.rows, standings: table.rows, latestMatchEvents: latestEvents.rows });
   } catch (error) {
     await client.query("ROLLBACK");
     console.error("Matches GET failed:", error);
