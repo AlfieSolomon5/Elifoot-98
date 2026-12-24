@@ -28,7 +28,7 @@ const money = (cents: string | number) =>
 export default function Home() {
   const [club, setClub] = useState("");
   const [countryCode, setCountryCode] = useState("PT");
-  const [division, setDivision] = useState(3);
+  const [division, setDivision] = useState(4);
   const [section, setSection] = useState("Visão geral");
   const [clubData, setClubData] = useState<Club[]>([]);
   const [marketPlayers, setMarketPlayers] = useState<MarketPlayer[]>([]);
@@ -63,7 +63,7 @@ export default function Home() {
         const loadedClubs: Club[] = clubs.clubs ?? [];
         setClubData(loadedClubs);
         setMarketPlayers(market.players ?? []);
-        const startingClub = loadedClubs.find((item) => item.countryCode === "PT" && item.division === 3);
+        const startingClub = loadedClubs.find((item) => item.countryCode === "PT" && item.division === 4);
         if (startingClub) setClub(startingClub.name);
         setDataSource("database");
       })
@@ -252,7 +252,7 @@ export default function Home() {
             </select>
             <label htmlFor="division">DIVISÃO</label>
             <select id="division" value={division} onChange={(e) => setDivision(Number(e.target.value))}>
-              <option value={1}>1.ª Divisão</option><option value={2}>2.ª Divisão</option><option value={3}>3.ª Divisão</option>
+              <option value={1}>1.ª Divisão</option><option value={2}>2.ª Divisão</option><option value={3}>3.ª Divisão</option><option value={4}>4.ª Divisão</option>
             </select>
             <label htmlFor="club">CLUBE</label>
             <select id="club" value={selectedClub?.name ?? ""} onChange={(e) => setClub(e.target.value)}>
