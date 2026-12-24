@@ -144,7 +144,7 @@ async function loadMatchTeam(client:PoolClient,clubId:string):Promise<MatchTeam>
   }
   const starterIds=new Set(starters.map(p=>p.id));
   const savedBench=(saved?.substitute_player_ids??[]).map((id:string)=>byId.get(id)).filter((p:MatchPlayer|undefined):p is MatchPlayer=>!!p&&!starterIds.has(p.id));
-  const bench=[...savedBench,...available.filter(p=>!starterIds.has(p.id)&&!savedBench.some(b=>b.id===p.id))]
+  const bench=[...savedBench,...available.filter((p:MatchPlayer)=>!starterIds.has(p.id)&&!savedBench.some((b:MatchPlayer)=>b.id===p.id))]
     .slice(0,5);
   return {starters,bench};
 }
