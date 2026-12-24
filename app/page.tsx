@@ -125,7 +125,15 @@ export default function Home() {
         const eligible = roster.filter((p) => (!p.injuryUntil || new Date(p.injuryUntil) < new Date(new Date().toDateString())) && (p.suspensionMatches ?? 0) === 0);
         const ranked = [...eligible].sort((a, b) => b.rating - a.rating);
         const savedEligible = saved.filter((id) => eligible.some((player) => player.id === id));
-        const initial = savedEligible.length === 11 ? savedEligible : ranked.slice(0, 11).map((p) => p.id);
+        const preferred = [
+          ...ranked.filter((p) => p.position === "GK").slice(0, 1),
+          ...ranked.filter((p) => p.position === "DF").slice(0, 4),
+          ...ranked.filter((p) => p.position === "MF").slice(0, 4),
+          ...ranked.filter((p) => p.position === "FW").slice(0, 2),
+        ];
+        const balancedIds = [...preferred, ...ranked.filter((p) => !preferred.some((chosen) => chosen.id === p.id))]
+          .slice(0, 11).map((p) => p.id);
+        const initial = savedEligible.length === 11 ? savedEligible : balancedIds;
         setStartingPlayerIds(initial);
         const savedSubs: string[] = data.tactics?.substitutePlayerIds ?? [];
         setSubstitutePlayerIds(savedSubs.filter((id) => eligible.some((player) => player.id === id) && !initial.includes(id)).slice(0, 5).length ? savedSubs.filter((id) => eligible.some((player) => player.id === id) && !initial.includes(id)).slice(0, 5) : ranked.filter((p) => !initial.includes(p.id)).slice(0, 5).map((p) => p.id));
