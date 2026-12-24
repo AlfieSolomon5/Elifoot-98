@@ -224,7 +224,7 @@ export async function POST(request: NextRequest) {
       ]);
       const attackBonus = (team: { strategy: string; formation: string }) =>
         (team.strategy === "attacking" ? 0.22 : team.strategy === "counter" ? 0.12 : team.strategy === "defensive" ? -0.12 : 0) +
-        (team.formation === "4-3-3" ? 0.12 : team.formation === "3-5-2" ? 0.06 : 0);
+        (team.formation === "4-3-3" ? 0.12 : team.formation === "3-5-2" ? 0.06 : team.formation === "4-2-3-1" ? 0.1 : 0);
       const defenceBonus = (team: { strategy: string; formation: string }) =>
         (team.strategy === "defensive" ? 0.22 : team.strategy === "attacking" ? -0.12 : 0) +
         (team.formation === "5-3-2" ? 0.18 : team.formation === "3-5-2" ? 0.05 : 0);
@@ -238,13 +238,6 @@ export async function POST(request: NextRequest) {
          SET home_goals = $2, away_goals = $3, status = 'played', played_at = now()
          WHERE id = $1`,
         [match.id, homeGoals, awayGoals]
-      );
-
-      // Suspensions count down after the club completes a match.
-      await client.query(
-        `UPDATE public.players SET suspension_matches = GREATEST(0, suspension_matches - 1), updated_at = now()
-         WHERE club_id = ANY($1::uuid[]) AND suspension_matches > 0`,
-        [[match.home_club_id, match.away_club_id]]
       );
 
       // Small independent probabilities keep injuries and discipline occasional.
@@ -286,6 +279,13 @@ export async function POST(request: NextRequest) {
           }
         }
       }
+      // Suspensions count down after the club completes a match.
+      await client.query(
+        `UPDATE public.players SET suspension_matches = GREATEST(0, suspension_matches - 1), updated_at = now()
+         WHERE club_id = ANY($1::uuid[]) AND suspension_matches > 0`,
+        [[match.home_club_id, match.away_club_id]]
+      );
+
       await updateStanding(match.home_club_id, homeGoals, awayGoals);
       await updateStanding(match.away_club_id, awayGoals, homeGoals);
 
