@@ -20,7 +20,8 @@ type MarketPlayer = {
   clubId: string; clubName: string; country: string; division: number;
 };
 type MarketOffer = { id:string; status:string; amountCents:string; playerName:string; sellingClub:string; buyingClub:string; offeredAt:string };
-type Auction = { id:string; playerId:string; playerName:string; position:string; overall:number; startingBidCents:string; currentBidCents:string; roundsRemaining:number; sellerClub:string; highestBidder:string|null };\ntype Transfer = { id:string; seasonLabel:string; feeCents:string; transferredAt:string; playerName:string; position:string; overall:number; fromClub:string; toClub:string };
+type Auction = { id:string; playerId:string; playerName:string; position:string; overall:number; startingBidCents:string; currentBidCents:string; roundsRemaining:number; sellerClub:string; highestBidder:string|null };
+type Transfer = { id:string; seasonLabel:string; feeCents:string; transferredAt:string; playerName:string; position:string; overall:number; fromClub:string; toClub:string };
 const sections = ["Visão geral", "Plantel", "Táticas", "Calendário", "Classificação", "Taça", "Finanças", "Mercado", "Leilões", "Histórico"];
 const positionNames: Record<string, string> = { GK: "Guarda-redes", DF: "Defesa", MF: "Médio", FW: "Avançado" };
 const countries = [
@@ -40,7 +41,9 @@ export default function Home() {
   const [marketOffers, setMarketOffers] = useState<MarketOffer[]>([]);
   const [auctions, setAuctions] = useState<Auction[]>([]);
   const [auctionMessage, setAuctionMessage] = useState("");
-  const [auctionBusy, setAuctionBusy] = useState("");\n  const [transfers, setTransfers] = useState<Transfer[]>([]);\n  const [transferMessage, setTransferMessage] = useState("");
+  const [auctionBusy, setAuctionBusy] = useState("");
+  const [transfers, setTransfers] = useState<Transfer[]>([]);
+  const [transferMessage, setTransferMessage] = useState("");
   const [dataSource, setDataSource] = useState<"loading" | "database" | "demo">("loading");
   const [marketMessage, setMarketMessage] = useState("");
   const [marketBusy, setMarketBusy] = useState("");
@@ -211,7 +214,11 @@ export default function Home() {
       }
       await refreshLeague(selectedClub.id);
       if (result.match) {
-        await fetch("/api/auctions", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ action: "advance", countryCode: selectedClub.countryCode, clubId: selectedClub.id }) });\n        const aiMarketResponse = await fetch("/api/transfers", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ action: "advance-ai", countryCode: selectedClub.countryCode, clubId: selectedClub.id }) });\n        const aiMarketData = await aiMarketResponse.json();\n        if (aiMarketData.transferred) setTransferMessage(aiMarketData.message);\n        if (section === "Histórico") await refreshTransfers();
+        await fetch("/api/auctions", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ action: "advance", countryCode: selectedClub.countryCode, clubId: selectedClub.id }) });
+        const aiMarketResponse = await fetch("/api/transfers", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ action: "advance-ai", countryCode: selectedClub.countryCode, clubId: selectedClub.id }) });
+        const aiMarketData = await aiMarketResponse.json();
+        if (aiMarketData.transferred) setTransferMessage(aiMarketData.message);
+        if (section === "Histórico") await refreshTransfers();
         const clubsResponse = await fetch("/api/clubs");
         if (clubsResponse.ok) { const clubsData = await clubsResponse.json(); setClubData(clubsData.clubs ?? []); }
         if (section === "Leilões") await refreshAuctions();
