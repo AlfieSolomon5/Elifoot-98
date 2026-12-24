@@ -222,6 +222,7 @@ async function simulateMatchTimeline(
     }
     if(event.type==="red_card" && event.playerId){
       team.active.delete(event.playerId);
+      const dismissed=lineups.find(l=>l.player.id===event.playerId);if(dismissed) dismissed.left=event.minute;
       await client.query(`UPDATE public.players SET red_cards_season=red_cards_season+1,suspension_matches=suspension_matches+2,updated_at=now() WHERE id=$1`,[event.playerId]);
     }
     if(event.type==="yellow_card" && event.playerId){
