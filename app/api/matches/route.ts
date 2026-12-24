@@ -112,6 +112,146 @@ function clamp(value: number, min: number, max: number) {
   return Math.max(min, Math.min(max, value));
 }
 
+
+type MatchPlayer = { id:string; name:string; position:string; rating:number; yellow:number };
+type MatchTeam = { starters:MatchPlayer[]; bench:MatchPlayer[] };
+
+function randomInt(min:number,max:number){ return Math.floor(Math.random()*(max-min+1))+min; }
+function shuffled<T>(items:T[]){ return [...items].sort(()=>Math.random()-0.5); }
+
+async function loadMatchTeam(client:PoolClient,clubId:string):Promise<MatchTeam>{
+  const result=await client.query(
+    `SELECT p.id,p.full_name AS name,p.position,p.overall AS rating,p.yellow_cards_season AS yellow
+     FROM public.players p
+     WHERE p.club_id=$1 AND (p.injury_until IS NULL OR p.injury_until<=CURRENT_DATE)
+       AND p.suspension_matches=0
+     ORDER BY p.overall DESC,p.shirt_number NULLS LAST`,[clubId]);
+  const available=result.rows as MatchPlayer[];
+  const tactics=await client.query(
+    `SELECT starting_player_ids,substitute_player_ids FROM public.club_tactics WHERE club_id=$1`,[clubId]);
+  const saved=tactics.rows[0];
+  const byId=new Map(available.map(p=>[p.id,p]));
+  let starters=saved?.starting_player_ids?.map((id:string)=>byId.get(id)).filter(Boolean) as MatchPlayer[]|undefined;
+  if(!starters || starters.length!==11){
+    const ranked=shuffled(available).sort((a,b)=>b.rating-a.rating);
+    const chosen=[
+      ...ranked.filter(p=>p.position==="GK").slice(0,1),
+      ...ranked.filter(p=>p.position==="DF").slice(0,4),
+      ...ranked.filter(p=>p.position==="MF").slice(0,4),
+      ...ranked.filter(p=>p.position==="FW").slice(0,2),
+    ];
+    starters=[...chosen,...ranked.filter(p=>!chosen.some(c=>c.id===p.id))].slice(0,11);
+  }
+  const starterIds=new Set(starters.map(p=>p.id));
+  const savedBench=(saved?.substitute_player_ids??[]).map((id:string)=>byId.get(id)).filter((p:MatchPlayer|undefined):p is MatchPlayer=>!!p&&!starterIds.has(p.id));
+  const bench=[...savedBench,...available.filter(p=>!starterIds.has(p.id)&&!savedBench.some(b=>b.id===p.id))]
+    .slice(0,5);
+  return {starters,bench};
+}
+
+async function simulateMatchTimeline(
+  client:PoolClient, match:any, homeGoals:number, awayGoals:number
+){
+  const home=await loadMatchTeam(client,match.home_club_id);
+  const away=await loadMatchTeam(client,match.away_club_id);
+  const teams=[
+    {clubId:match.home_club_id,players:home,active:new Set(home.starters.map(p=>p.id)),used:new Set<string>(),subs:0,label:match.home_name},
+    {clubId:match.away_club_id,players:away,active:new Set(away.starters.map(p=>p.id)),used:new Set<string>(),subs:0,label:match.away_name},
+  ];
+  const events:Array<{minute:number;clubId:string;playerId:string|null;relatedPlayerId:string|null;type:string;description:string;details:Record<string,unknown>}>=[];
+  const add=(minute:number,clubId:string,playerId:string|null,type:string,description:string,relatedPlayerId:string|null=null,details:Record<string,unknown>={})=>{
+    events.push({minute,clubId,playerId,relatedPlayerId,type,description,details});
+  };
+  add(0,match.home_club_id,null,"chance","O árbitro apita para o início da partida.");
+  for(const [teamIndex,goals] of [[0,homeGoals],[1,awayGoals]] as const){
+    const team=teams[teamIndex];
+    const scorers=[...team.players.starters].filter(p=>p.position==="FW"||p.position==="MF");
+    for(let i=0;i<goals;i++){
+      const scorer=scorers.length?scorers[randomInt(0,scorers.length-1)]:team.players.starters[randomInt(0,team.players.starters.length-1)];
+      add(randomInt(3,88),team.clubId,scorer.id,"goal",`GOLO! ${scorer.name} marca para ${team.label}.`,null,{scorer:scorer.name});
+    }
+    const cardCount=randomInt(0,2);
+    for(let i=0;i<cardCount;i++){
+      const player=team.players.starters[randomInt(0,team.players.starters.length-1)];
+      add(randomInt(12,88),team.clubId,player.id,"yellow_card",`Cartão amarelo para ${player.name}.`);
+    }
+    if(Math.random()<0.035){
+      const player=team.players.starters[randomInt(0,team.players.starters.length-1)];
+      add(randomInt(30,87),team.clubId,player.id,"red_card",`Cartão vermelho! ${player.name} é expulso.`);
+    }
+    if(Math.random()<0.075){
+      const player=team.players.starters[randomInt(0,team.players.starters.length-1)];
+      add(randomInt(18,84),team.clubId,player.id,"injury",`Lesão: ${player.name} não consegue continuar.`);
+    }
+    if(team.players.bench.length && Math.random()<0.78){
+      const outgoing=team.players.starters[randomInt(0,team.players.starters.length-1)];
+      const incoming=team.players.bench[0];
+      add(randomInt(55,82),team.clubId,outgoing.id,"substitution",`Substituição: sai ${outgoing.name}, entra ${incoming.name}.`,incoming.id,{outgoing:outgoing.name,incoming:incoming.name});
+    }
+  }
+  add(45,match.home_club_id,null,"half_time","INTERVALO.");
+  add(90,match.home_club_id,null,"full_time","FINAL DO JOGO.");
+  events.sort((a,b)=>a.minute-b.minute);
+  const lineups:Array<{clubId:string;player:MatchPlayer;role:string;entered:number|null;left:number|null}>=[];
+  for(const team of teams){
+    for(const player of team.players.starters) lineups.push({clubId:team.clubId,player,role:"starter",entered:null,left:null});
+    for(const player of team.players.bench) lineups.push({clubId:team.clubId,player,role:"substitute",entered:null,left:null});
+  }
+  const timeline=[];
+  for(const event of events){
+    const team=teams.find(t=>t.clubId===event.clubId)!;
+    if(event.type==="injury" && event.playerId){
+      await client.query(
+        `UPDATE public.players SET injury_until=CURRENT_DATE+($2*INTERVAL '1 day'),updated_at=now() WHERE id=$1`,
+        [event.playerId,randomInt(7,41)]);
+      const outgoing=team.players.starters.find(p=>p.id===event.playerId);
+      const incoming=team.players.bench.find(p=>!team.used.has(p.id));
+      if(outgoing && incoming && team.subs<5 && team.active.has(outgoing.id)){
+        team.active.delete(outgoing.id);team.active.add(incoming.id);team.used.add(incoming.id);team.subs++;
+        const row=lineups.find(l=>l.player.id===outgoing.id);if(row)row.left=event.minute;
+        const benchRow=lineups.find(l=>l.player.id===incoming.id);if(benchRow)benchRow.entered=event.minute;
+        const desc=`Substituição por lesão: sai ${outgoing.name}, entra ${incoming.name}.`;
+        const sub={minute:event.minute,clubId:team.clubId,playerId:outgoing.id,relatedPlayerId:incoming.id,type:"substitution",description:desc,details:{reason:"injury"}};
+        timeline.push(sub);
+        await client.query(`INSERT INTO public.match_events(match_id,minute,club_id,player_id,related_player_id,event_type,description,details) VALUES($1,$2,$3,$4,$5,$6,$7,$8)`,
+          [match.id,sub.minute,sub.clubId,sub.playerId,sub.relatedPlayerId,sub.type,sub.description,sub.details]);
+      }
+    }
+    if(event.type==="substitution" && event.playerId && event.relatedPlayerId && team.subs<5 && team.active.has(event.playerId) && !team.used.has(event.relatedPlayerId)){
+      team.active.delete(event.playerId);team.active.add(event.relatedPlayerId);team.used.add(event.relatedPlayerId);team.subs++;
+      const row=lineups.find(l=>l.player.id===event.playerId);if(row)row.left=event.minute;
+      const benchRow=lineups.find(l=>l.player.id===event.relatedPlayerId);if(benchRow)benchRow.entered=event.minute;
+    }
+    if(event.type==="red_card" && event.playerId){
+      team.active.delete(event.playerId);
+      await client.query(`UPDATE public.players SET red_cards_season=red_cards_season+1,suspension_matches=suspension_matches+2,updated_at=now() WHERE id=$1`,[event.playerId]);
+    }
+    if(event.type==="yellow_card" && event.playerId){
+      const player=team.players.starters.find(p=>p.id===event.playerId)||team.players.bench.find(p=>p.id===event.playerId);
+      const next=Number(player?.yellow??0)+1;
+      await client.query(
+        `UPDATE public.players SET yellow_cards_season=CASE WHEN $2>=5 THEN 0 ELSE $2 END,
+          suspension_matches=suspension_matches+CASE WHEN $2>=5 THEN 1 ELSE 0 END,updated_at=now() WHERE id=$1`,
+        [event.playerId,next]);
+      if(player)player.yellow=next>=5?0:next;
+    }
+    timeline.push(event);
+  }
+  for(const row of lineups){
+    await client.query(
+      `INSERT INTO public.match_lineups(match_id,club_id,player_id,lineup_role,entered_minute,left_minute)
+       VALUES($1,$2,$3,$4,$5,$6) ON CONFLICT(match_id,player_id) DO NOTHING`,
+      [match.id,row.clubId,row.player.id,row.role,row.entered,row.left]);
+  }
+  for(const event of timeline){
+    await client.query(
+      `INSERT INTO public.match_events(match_id,minute,club_id,player_id,related_player_id,event_type,description,details)
+       VALUES($1,$2,$3,$4,$5,$6,$7,$8)`,
+      [match.id,event.minute,event.clubId,event.playerId,event.relatedPlayerId,event.type,event.description,event.details]);
+  }
+  return timeline.sort((a,b)=>a.minute-b.minute);
+}
+
 async function teamStrength(client: PoolClient, clubId: string) {
   const result = await client.query(
     `SELECT
@@ -232,61 +372,17 @@ export async function POST(request: NextRequest) {
       const awayXg = clamp(1.05 + (away.attack - home.defence) * 0.035 + attackBonus(away) - defenceBonus(home), 0.2, 3.1);
       const homeGoals = poisson(homeXg);
       const awayGoals = poisson(awayXg);
-
+      const previouslySuspended = await client.query(
+        `SELECT id FROM public.players WHERE club_id = ANY($1::uuid[]) AND suspension_matches > 0`,
+        [[match.home_club_id, match.away_club_id]]
+      );
+      const timeline = await simulateMatchTimeline(client, match, homeGoals, awayGoals);
       await client.query(
         `UPDATE public.matches
          SET home_goals = $2, away_goals = $3, status = 'played', played_at = now()
          WHERE id = $1`,
         [match.id, homeGoals, awayGoals]
       );
-
-      const previouslySuspended = await client.query(
-        `SELECT id FROM public.players WHERE club_id = ANY($1::uuid[]) AND suspension_matches > 0`,
-        [[match.home_club_id, match.away_club_id]]
-      );
-
-      // Small independent probabilities keep injuries and discipline occasional.
-      for (const teamId of [match.home_club_id, match.away_club_id]) {
-        const squad = await client.query(
-          `SELECT id, yellow_cards_season FROM public.players
-           WHERE club_id = $1
-             AND (injury_until IS NULL OR injury_until <= CURRENT_DATE)
-             AND suspension_matches = 0
-             AND (NOT EXISTS (SELECT 1 FROM public.club_tactics t WHERE t.club_id = public.players.club_id)
-                  OR id = ANY(SELECT unnest(t.starting_player_ids) FROM public.club_tactics t WHERE t.club_id = public.players.club_id))
-           ORDER BY id`,
-          [teamId]
-        );
-        for (const player of squad.rows) {
-          const roll = Math.random();
-          if (roll < 0.008) {
-            const days = 7 + Math.floor(Math.random() * 35);
-            await client.query(
-              `UPDATE public.players SET injury_until = CURRENT_DATE + ($2 * INTERVAL '1 day'), updated_at = now()
-               WHERE id = $1`,
-              [player.id, days]
-            );
-          } else if (roll < 0.038) {
-            const red = Math.random() < 0.06;
-            if (red) {
-              await client.query(
-                `UPDATE public.players SET red_cards_season = red_cards_season + 1,
-                   suspension_matches = suspension_matches + 2, updated_at = now() WHERE id = $1`,
-                [player.id]
-              );
-            } else {
-              const nextYellows = Number(player.yellow_cards_season) + 1;
-              await client.query(
-                `UPDATE public.players SET yellow_cards_season = CASE WHEN $2 >= 5 THEN 0 ELSE $2 END,
-                   suspension_matches = suspension_matches + CASE WHEN $2 >= 5 THEN 1 ELSE 0 END,
-                   updated_at = now() WHERE id = $1`,
-                [player.id, nextYellows]
-              );
-            }
-          }
-        }
-      }
-      // Only suspensions that existed before kick-off count down; new red/yellow bans start next match.
       if (previouslySuspended.rowCount) {
         await client.query(
           `UPDATE public.players SET suspension_matches = GREATEST(0, suspension_matches - 1), updated_at = now()
@@ -294,7 +390,6 @@ export async function POST(request: NextRequest) {
           [previouslySuspended.rows.map((player) => player.id)]
         );
       }
-
       await updateStanding(match.home_club_id, homeGoals, awayGoals);
       await updateStanding(match.away_club_id, awayGoals, homeGoals);
 
@@ -302,7 +397,7 @@ export async function POST(request: NextRequest) {
         userMatch = {
           id: match.id, round: match.round_no,
           homeName: match.home_name, awayName: match.away_name,
-          homeGoals, awayGoals,
+          homeGoals, awayGoals, events: timeline,
         };
       }
     }
