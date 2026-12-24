@@ -210,8 +210,12 @@ export default function Home() {
         setLastResult(result.message);
       }
       await refreshLeague(selectedClub.id);
-      await fetch("/api/auctions", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ action: "advance", countryCode: selectedClub.countryCode, clubId: selectedClub.id }) });
-      if (section === "Leilões") await refreshAuctions();
+      if (result.match) {
+        await fetch("/api/auctions", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ action: "advance", countryCode: selectedClub.countryCode, clubId: selectedClub.id }) });
+        const clubsResponse = await fetch("/api/clubs");
+        if (clubsResponse.ok) { const clubsData = await clubsResponse.json(); setClubData(clubsData.clubs ?? []); }
+        if (section === "Leilões") await refreshAuctions();
+      }
     } catch (error) {
       setLastResult(error instanceof Error ? error.message : "Erro no motor de jogo.");
     } finally {
