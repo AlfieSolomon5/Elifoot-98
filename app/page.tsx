@@ -124,10 +124,10 @@ export default function Home() {
         const saved: string[] = data.tactics?.startingPlayerIds ?? [];
         const eligible = roster.filter((p) => (!p.injuryUntil || new Date(p.injuryUntil) < new Date(new Date().toDateString())) && (p.suspensionMatches ?? 0) === 0);
         const ranked = [...eligible].sort((a, b) => b.rating - a.rating);
-        const initial = saved.length === 11 ? saved : ranked.slice(0, 11).map((p) => p.id);
+        const savedEligible = saved.filter((id) => eligible.some((player) => player.id === id));\n        const initial = savedEligible.length === 11 ? savedEligible : ranked.slice(0, 11).map((p) => p.id);
         setStartingPlayerIds(initial);
         const savedSubs: string[] = data.tactics?.substitutePlayerIds ?? [];
-        setSubstitutePlayerIds(savedSubs.length ? savedSubs : ranked.filter((p) => !initial.includes(p.id)).slice(0, 5).map((p) => p.id));
+        setSubstitutePlayerIds(savedSubs.filter((id) => eligible.some((player) => player.id === id) && !initial.includes(id)).slice(0, 5).length ? savedSubs.filter((id) => eligible.some((player) => player.id === id) && !initial.includes(id)).slice(0, 5) : ranked.filter((p) => !initial.includes(p.id)).slice(0, 5).map((p) => p.id));
       })
       .catch((error) => { if (active) setTacticsMessage(error.message); });
     return () => { active = false; };
