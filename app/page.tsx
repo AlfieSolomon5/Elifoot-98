@@ -39,7 +39,7 @@ export default function Home() {
   const [lastResult, setLastResult] = useState("Ainda não disputaste qualquer jogo.");
   const [fixtures, setFixtures] = useState<Fixture[]>([]);
   const [standings, setStandings] = useState<Standing[]>([]);
-  const [matchBusy, setMatchBusy] = useState(false);\n  const [tacticPlayers, setTacticPlayers] = useState<TacticPlayer[]>([]);\n  const [startingPlayerIds, setStartingPlayerIds] = useState<string[]>([]);\n  const [formation, setFormation] = useState("4-4-2");\n  const [strategy, setStrategy] = useState("balanced");\n  const [tacticsMessage, setTacticsMessage] = useState("");\n  const [tacticsBusy, setTacticsBusy] = useState(false);
+  const [matchBusy, setMatchBusy] = useState(false);\n  const [tacticPlayers, setTacticPlayers] = useState<TacticPlayer[]>([]);\n  const [startingPlayerIds, setStartingPlayerIds] = useState<string[]>([]);\n  const [substitutePlayerIds, setSubstitutePlayerIds] = useState<string[]>([]);\n  const [formation, setFormation] = useState("4-4-2");\n  const [strategy, setStrategy] = useState("balanced");\n  const [tacticsMessage, setTacticsMessage] = useState("");\n  const [tacticsBusy, setTacticsBusy] = useState(false);
 
   useEffect(() => {
     let active = true;
@@ -115,7 +115,7 @@ export default function Home() {
         setStrategy(data.tactics?.strategy ?? "balanced");
         const saved: string[] = data.tactics?.startingPlayerIds ?? [];
         const eligible = roster.filter((p) => (!p.injuryUntil || new Date(p.injuryUntil) < new Date(new Date().toDateString())) && (p.suspensionMatches ?? 0) === 0);
-        setStartingPlayerIds(saved.length === 11 ? saved : [...eligible].sort((a, b) => b.rating - a.rating).slice(0, 11).map((p) => p.id));
+        const ranked = [...eligible].sort((a, b) => b.rating - a.rating);\n        const initial = saved.length === 11 ? saved : ranked.slice(0, 11).map((p) => p.id);\n        setStartingPlayerIds(initial);\n        const savedSubs: string[] = data.tactics?.substitutePlayerIds ?? [];\n        setSubstitutePlayerIds(savedSubs.length ? savedSubs : ranked.filter((p) => !initial.includes(p.id)).slice(0, 5).map((p) => p.id));
       })
       .catch((error) => { if (active) setTacticsMessage(error.message); });
     return () => { active = false; };
@@ -127,7 +127,7 @@ export default function Home() {
       : current.length < 11 ? [...current, playerId] : current);
   }
 
-  async function saveTactics() {
+  function toggleSubstitute(playerId: string) {\n    setSubstitutePlayerIds((current) => current.includes(playerId) ? current.filter((id) => id !== playerId) : current.length < 5 && !startingPlayerIds.includes(playerId) ? [...current, playerId] : current);\n  }\n\n  async function saveTactics() {
     if (!selectedClub || startingPlayerIds.length !== 11) {
       setTacticsMessage("Tens de escolher exatamente 11 jogadores.");
       return;
@@ -138,7 +138,7 @@ export default function Home() {
       const response = await fetch("/api/tactics", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ clubId: selectedClub.id, formation, strategy, startingPlayerIds }),
+        body: JSON.stringify({ clubId: selectedClub.id, formation, strategy, startingPlayerIds, substitutePlayerIds }),
       });
       const data = await response.json();
       if (!response.ok) throw new Error(data.message || "Não foi possível guardar.");
@@ -262,13 +262,13 @@ export default function Home() {
             {section === "Plantel" && <div className="inset table-inset"><h2>PLANTEL PRINCIPAL — {players.length} JOGADORES</h2><p>Sem fadiga: apenas lesões e castigos afetam a disponibilidade.</p><table><thead><tr><th>JOGADOR</th><th>POSIÇÃO</th><th>IDADE</th><th>QUAL.</th><th>ESTADO</th></tr></thead><tbody>{players.map((player) => { const injured = !!player.injuryUntil && new Date(player.injuryUntil) >= new Date(new Date().toDateString()); const status = injured ? `LESIONADO (${new Date(player.injuryUntil!).toLocaleDateString("pt-PT")})` : (player.suspensionMatches ?? 0) > 0 ? `CASTIGADO (${player.suspensionMatches} J)` : "DISPONÍVEL"; return <tr key={player.id}><td><b>{player.name}</b></td><td>{positionNames[player.position] ?? player.position}</td><td>{player.age}</td><td className="rating-cell">{player.rating}</td><td>{status}{(player.yellowCards ?? 0) > 0 ? ` · ${player.yellowCards} A` : ""}{(player.redCards ?? 0) > 0 ? ` · ${player.redCards} V` : ""}</td></tr>; })}</tbody></table></div>}
             {section === "Táticas" && <div className="inset table-inset">
               <h2>QUADRO TÁTICO — ONZE INICIAL</h2>
-              <p>Selecionados: <b>{startingPlayerIds.length}/11</b>. Jogadores lesionados ou castigados não podem ser escolhidos.</p>
+              <p>Onze inicial: <b>{startingPlayerIds.length}/11</b> · Suplentes: <b>{substitutePlayerIds.length}/5</b>. Lesionados ou castigados não podem ser escolhidos.</p>
               <div className="summary-row"><label htmlFor="formation">FORMAÇÃO</label><select id="formation" value={formation} onChange={(e) => setFormation(e.target.value)}><option>4-4-2</option><option>4-3-3</option><option>3-5-2</option><option>4-2-3-1</option><option>5-3-2</option></select></div>
               <div className="summary-row"><label htmlFor="strategy">ESTRATÉGIA</label><select id="strategy" value={strategy} onChange={(e) => setStrategy(e.target.value)}><option value="balanced">Equilibrada</option><option value="attacking">Ofensiva</option><option value="defensive">Defensiva</option><option value="counter">Contra-ataque</option></select></div>
               {tacticsMessage && <div className="news-box"><p>{tacticsMessage}</p></div>}
-              <table><thead><tr><th>ONZE</th><th>JOGADOR</th><th>POS.</th><th>QUAL.</th><th>ESTADO</th></tr></thead><tbody>{tacticPlayers.map((player) => { const injured = !!player.injuryUntil && new Date(player.injuryUntil) >= new Date(new Date().toDateString()); const unavailable = injured || (player.suspensionMatches ?? 0) > 0; return <tr key={player.id}><td><input type="checkbox" checked={startingPlayerIds.includes(player.id)} disabled={unavailable || (!startingPlayerIds.includes(player.id) && startingPlayerIds.length >= 11)} onChange={() => toggleStartingPlayer(player.id)} /></td><td><b>{player.name}</b></td><td>{positionNames[player.position] ?? player.position}</td><td>{player.rating}</td><td>{injured ? "LESIONADO" : (player.suspensionMatches ?? 0) > 0 ? `CASTIGADO (${player.suspensionMatches})` : "DISPONÍVEL"}</td></tr>; })}</tbody></table>
+              <table><thead><tr><th>ONZE</th><th>SUPL.</th><th>JOGADOR</th><th>POS.</th><th>QUAL.</th><th>ESTADO</th></tr></thead><tbody>{tacticPlayers.map((player) => { const injured = !!player.injuryUntil && new Date(player.injuryUntil) >= new Date(new Date().toDateString()); const unavailable = injured || (player.suspensionMatches ?? 0) > 0; return <tr key={player.id}><td><input aria-label="Titular" type="checkbox" checked={startingPlayerIds.includes(player.id)} disabled={unavailable || (!startingPlayerIds.includes(player.id) && startingPlayerIds.length >= 11) || substitutePlayerIds.includes(player.id)} onChange={() => toggleStartingPlayer(player.id)} /></td><td><input aria-label="Suplente" type="checkbox" checked={substitutePlayerIds.includes(player.id)} disabled={unavailable || (!substitutePlayerIds.includes(player.id) && substitutePlayerIds.length >= 5) || startingPlayerIds.includes(player.id)} onChange={() => toggleSubstitute(player.id)} /></td><td><b>{player.name}</b></td><td>{positionNames[player.position] ?? player.position}</td><td>{player.rating}</td><td>{injured ? "LESIONADO" : (player.suspensionMatches ?? 0) > 0 ? `CASTIGADO (${player.suspensionMatches})` : "DISPONÍVEL"}</td></tr>; })}</tbody></table>
               <button className="action-button" onClick={saveTactics} disabled={tacticsBusy || startingPlayerIds.length !== 11}>{tacticsBusy ? "A GUARDAR..." : "GUARDAR TÁTICAS E ONZE"}</button>
-              <p className="demo-warning">A formação e os onze escolhidos influenciam a força usada pelo motor de jogo. Não existe fadiga.</p>
+              <p className="demo-warning">A formação e a estratégia influenciam o motor de jogo. Os titulares definem a força inicial; até cinco suplentes ficam registados para a gestão do jogo. Não existe fadiga.</p>
             </div>}
             {section === "Calendário" && <div className="inset table-inset"><h2>CALENDÁRIO DE JOGOS</h2><table><thead><tr><th>JORN.</th><th>JOGO</th><th>RESULTADO</th><th>ESTADO</th></tr></thead><tbody>{fixtures.map((item) => <tr key={item.id}><td>{item.round}</td><td>{item.homeName} — {item.awayName}</td><td>{item.status === "played" ? `${item.homeGoals} - ${item.awayGoals}` : "—"}</td><td>{item.status === "played" ? "JOGADO" : "POR DISPUTAR"}</td></tr>)}</tbody></table><button className="action-button" onClick={playMatch} disabled={matchBusy}>{matchBusy ? "A SIMULAR..." : "▶  SIMULAR PRÓXIMO JOGO"}</button></div>}
             {section === "Classificação" && <div className="inset table-inset"><h2>CLASSIFICAÇÃO — {selectedClub?.country.toUpperCase()} · {division}.ª DIVISÃO</h2><table><thead><tr><th>#</th><th>CLUBE</th><th>J</th><th>P</th></tr></thead><tbody>{standings.map((item, i) => <tr key={item.clubId}><td>{i + 1}</td><td><b>{item.name}</b></td><td>{item.played}</td><td>{item.points}</td></tr>)}</tbody></table></div>}
