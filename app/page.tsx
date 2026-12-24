@@ -79,15 +79,47 @@ export default function Home() {
     if (selectedClub) setCash(Number(selectedClub.budgetCents) / 100);
   }, [selectedClub?.id, selectedClub?.budgetCents]);
 
-  function playMatch() {
-    const opponents = availableClubs.filter((item) => item.id !== selectedClub?.id);
-    const opponent = opponents[Math.floor(Math.random() * opponents.length)]?.name ?? "Adversário";
-    const home = Math.floor(Math.random() * 5);
-    const away = Math.floor(Math.random() * 4);
-    setPlayed((n) => n + 1);
-    setPoints((n) => n + (home > away ? 3 : home === away ? 1 : 0));
-    setCash((n) => n + (home > away ? 350000 : home === away ? 150000 : 50000));
-    setLastResult(`${club}  ${home} - ${away}  ${opponent}`);
+  async function refreshLeague(clubId: string) {
+    const response = await fetch(`/api/matches?clubId=${clubId}`);
+    const data = await response.json();
+    if (!response.ok) throw new Error(data.message || "Não foi possível carregar o campeonato.");
+    setFixtures(data.fixtures ?? []);
+    setStandings(data.standings ?? []);
+    const playedMatches = (data.fixtures ?? []).filter((match: Fixture) => match.status === "played");
+    setPlayed(playedMatches.length);
+    const ownStanding = (data.standings ?? []).find((item: Standing) => item.clubId === clubId);
+    setPoints(ownStanding?.points ?? 0);
+    const latest = playedMatches[playedMatches.length - 1];
+    if (latest) setLastResult(`${latest.homeName}  ${latest.homeGoals} - ${latest.awayGoals}  ${latest.awayName}`);
+  }
+
+  useEffect(() => {
+    if (!selectedClub?.id) return;
+    refreshLeague(selectedClub.id).catch((error) => setLastResult(error.message));
+  }, [selectedClub?.id]);
+
+  async function playMatch() {
+    if (!selectedClub || matchBusy) return;
+    setMatchBusy(true);
+    try {
+      const response = await fetch("/api/matches", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ clubId: selectedClub.id }),
+      });
+      const result = await response.json();
+      if (!response.ok) throw new Error(result.message || "Não foi possível simular o jogo.");
+      if (result.match) {
+        setLastResult(`${result.match.homeName}  ${result.match.homeGoals} - ${result.match.awayGoals}  ${result.match.awayName}`);
+      } else {
+        setLastResult(result.message);
+      }
+      await refreshLeague(selectedClub.id);
+    } catch (error) {
+      setLastResult(error instanceof Error ? error.message : "Erro no motor de jogo.");
+    } finally {
+      setMatchBusy(false);
+    }
   }
 
   async function makeOffer(player: MarketPlayer) {
@@ -168,7 +200,8 @@ export default function Home() {
                   <h2>RESUMO DA ÉPOCA</h2>
                   <div className="summary-row"><span>Jogos disputados</span><b>{played}</b></div>
                   <div className="summary-row"><span>Pontos conquistados</span><b>{points}</b></div>
-                  <div className="summary-row"><span>Jogadores no plantel</span><b>{players.length}</b></div>\n                  <div className="summary-row"><span>Próxima jornada</span><b>{fixtures.find((item) => item.status === "scheduled")?.round ?? "Fim"}</b></div>
+                  <div className="summary-row"><span>Jogadores no plantel</span><b>{players.length}</b></div>
+                  <div className="summary-row"><span>Próxima jornada</span><b>{fixtures.find((item) => item.status === "scheduled")?.round ?? "Fim"}</b></div>
                   <div className="summary-row"><span>Orçamento disponível</span><b>{(cash / 1000000).toFixed(2)} M€</b></div>
                   <div className="news-box"><b>NOTÍCIA DO CLUBE</b><p>O treinador prepara a equipa para uma nova jornada.</p></div>
                 </div>
