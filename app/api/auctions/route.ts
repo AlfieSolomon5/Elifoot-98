@@ -53,7 +53,7 @@ export async function POST(request: NextRequest) {
     const createCount = Math.max(0, Math.min(2, 3 - Number(count.rows[0].n)));
     if (createCount) {
       await client.query(
-        "WITH candidates AS (SELECT p.id,p.club_id,p.market_value_cents FROM public.players p JOIN public.clubs c ON c.id=p.club_id WHERE c.country_code=$1 AND p.club_id<>$2 AND NOT EXISTS (SELECT 1 FROM public.player_auctions a WHERE a.player_id=p.id AND a.status='active') ORDER BY p.transfer_listed DESC,random() LIMIT $3) INSERT INTO public.player_auctions (player_id,seller_club_id,starting_bid_cents,current_bid_cents,rounds_remaining) SELECT id,club_id,GREATEST(1,market_value_cents*80/100),0,2 FROM candidates",
+        "WITH candidates AS (SELECT p.id,p.club_id,p.market_value_cents FROM public.players p JOIN public.clubs c ON c.id=p.club_id WHERE c.country_code=$1 AND p.club_id<>$2 AND NOT EXISTS (SELECT 1 FROM public.player_auctions a WHERE a.player_id=p.id AND a.status='active') ORDER BY p.transfer_listed DESC,random() LIMIT $3) INSERT INTO public.player_auctions (player_id,seller_club_id,starting_bid_cents,current_bid_cents,rounds_remaining) SELECT id,club_id,GREATEST(1,market_value_cents*80/100),0,3 FROM candidates",
         [code, humanClubId, createCount]
       );
     }
