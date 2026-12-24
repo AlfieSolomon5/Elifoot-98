@@ -13,6 +13,9 @@ export async function GET() {
          c.short_name AS "shortName",
          c.city,
          c.stadium,
+         c.country,
+         c.country_code AS "countryCode",
+         c.division,
          c.budget_cents::text AS "budgetCents",
          COALESCE(
            json_agg(
