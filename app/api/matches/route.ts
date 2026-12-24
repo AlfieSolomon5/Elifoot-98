@@ -252,6 +252,8 @@ export async function POST(request: NextRequest) {
            WHERE club_id = $1
              AND (injury_until IS NULL OR injury_until <= CURRENT_DATE)
              AND suspension_matches = 0
+             AND (NOT EXISTS (SELECT 1 FROM public.club_tactics t WHERE t.club_id = public.players.club_id)
+                  OR id = ANY(SELECT unnest(t.starting_player_ids) FROM public.club_tactics t WHERE t.club_id = public.players.club_id))
            ORDER BY id`,
           [teamId]
         );
