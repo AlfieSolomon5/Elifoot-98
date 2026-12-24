@@ -86,7 +86,7 @@ export async function POST(request: NextRequest) {
     }
 
     const marketValue = BigInt(String(player.marketValueCents ?? 0));
-    const ratio = marketValue > 0n ? Number(BigInt(offerAmountCents) * 10000n / marketValue) / 100 : 100;
+    const ratio = marketValue > BigInt(0) ? Number(BigInt(offerAmountCents) * BigInt(10000) / marketValue) / 100 : 100;
     const acceptChance = ratio >= 115 ? 0.97 : ratio >= 100 ? 0.88 : ratio >= 95 ? 0.65 : ratio >= 85 ? 0.25 : 0.05;
     const accepted = Math.random() < acceptChance;
     const status = accepted ? "completed" : "rejected";
