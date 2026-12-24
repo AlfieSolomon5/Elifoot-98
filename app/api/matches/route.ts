@@ -5,7 +5,6 @@ import type { PoolClient } from "pg";
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
 
-const SEASON = "1998/99";
 
 async function prepareLeague(client: PoolClient, clubId: string) {
   const clubResult = await client.query(
@@ -25,12 +24,24 @@ async function prepareLeague(client: PoolClient, clubId: string) {
   if (!competitionResult.rowCount) throw new Error("Campeonato não encontrado.");
   const competitionId = competitionResult.rows[0].id;
 
+  const previousSeason = await client.query(
+    `SELECT name, status FROM public.seasons
+     WHERE competition_id = $1 ORDER BY start_date DESC NULLS LAST, created_at DESC LIMIT 1`,
+    [competitionId]
+  );
+  let seasonStartYear = 1998;
+  if (previousSeason.rowCount) {
+    const previous = previousSeason.rows[0];
+    const year = Number(String(previous.name).slice(0, 4));
+    seasonStartYear = previous.status === "completed" && Number.isFinite(year) ? year + 1 : (Number.isFinite(year) ? year : 1998);
+  }
+  const seasonName = `${seasonStartYear}/${String((seasonStartYear + 1) % 100).padStart(2, "0")}`;
   const seasonResult = await client.query(
     `INSERT INTO public.seasons (competition_id, name, start_date, end_date, status)
-     VALUES ($1, $2, DATE '1998-08-01', DATE '1999-05-31', 'active')
+     VALUES ($1, $2, make_date($3, 8, 1), make_date($3 + 1, 5, 31), 'active')
      ON CONFLICT (competition_id, name) DO UPDATE SET status = 'active'
      RETURNING id`,
-    [competitionId, SEASON]
+    [competitionId, seasonName, seasonStartYear]
   );
   const seasonId = seasonResult.rows[0].id;
 
@@ -95,6 +106,77 @@ async function prepareLeague(client: PoolClient, clubId: string) {
     );
   }
   return { club, seasonId };
+}
+
+async function finishLeagueSeason(client: PoolClient, club: { id:string; country:string; country_code:string; division:number }, seasonId: string) {
+  const season = await client.query("SELECT status FROM public.seasons WHERE id=$1 FOR UPDATE", [seasonId]);
+  if (!season.rowCount || season.rows[0].status === "completed") return [];
+  const table = await client.query(
+    `SELECT s.club_id AS "clubId", s.points, s.goals_for AS gf, s.goals_against AS ga, c.name
+     FROM public.standings s JOIN public.clubs c ON c.id=s.club_id
+     WHERE s.season_id=$1
+     ORDER BY s.points DESC,(s.goals_for-s.goals_against) DESC,s.goals_for DESC,c.name`,
+    [seasonId]
+  );
+  if (table.rowCount !== 8 || table.rows.some((row) => Number(row.points) < 0)) {
+    throw new Error("A classificação final deste campeonato ainda não está disponível.");
+  }
+  const moves: Array<{clubId:string;from:number;to:number}> = [];
+  const pickAdjacent = async (division:number, direction:"strongest"|"weakest") => {
+    const order = direction === "strongest" ? "DESC" : "ASC";
+    const result = await client.query(
+      `SELECT c.id AS "clubId"
+       FROM public.clubs c
+       LEFT JOIN LATERAL (
+         SELECT st.points, st.goals_for, st.goals_against, st.played
+         FROM public.standings st
+         JOIN public.seasons ss ON ss.id=st.season_id
+         JOIN public.competitions cp ON cp.id=ss.competition_id
+         WHERE st.club_id=c.id AND cp.country=$1 AND cp.tier=$2
+         ORDER BY ss.start_date DESC NULLS LAST,ss.created_at DESC LIMIT 1
+       ) st ON true
+       LEFT JOIN LATERAL (SELECT AVG(p.overall)::float AS strength FROM public.players p WHERE p.club_id=c.id) rating ON true
+       WHERE c.country_code=$3 AND c.division=$2
+       ORDER BY CASE WHEN COALESCE(st.played,0)>0 THEN 0 ELSE 1 END,
+         CASE WHEN COALESCE(st.played,0)>0 THEN st.points END ${order},
+         CASE WHEN COALESCE(st.played,0)>0 THEN (st.goals_for-st.goals_against) END ${order},
+         rating.strength ${order}, c.name
+       LIMIT 2`,
+      [club.country,division,club.country_code]
+    );
+    return result.rows.map((row) => row.clubId as string);
+  };
+  if (club.division > 1) {
+    const promoted = table.rows.slice(0,2).map((row) => row.clubId as string);
+    const displaced = await pickAdjacent(club.division-1,"weakest");
+    if (promoted.length===2 && displaced.length===2) {
+      promoted.forEach((clubId,i)=>moves.push({clubId,from:club.division,to:club.division-1}));
+      displaced.forEach((clubId,i)=>moves.push({clubId,from:club.division-1,to:club.division}));
+    }
+  }
+  if (club.division < 4) {
+    const relegated = table.rows.slice(-2).map((row) => row.clubId as string);
+    const replacements = await pickAdjacent(club.division+1,"strongest");
+    if (relegated.length===2 && replacements.length===2) {
+      relegated.forEach((clubId)=>moves.push({clubId,from:club.division,to:club.division+1}));
+      replacements.forEach((clubId)=>moves.push({clubId,from:club.division+1,to:club.division}));
+    }
+  }
+  for (const move of moves) {
+    await client.query("UPDATE public.clubs SET division=$2,updated_at=now() WHERE id=$1 AND division=$3", [move.clubId,move.to,move.from]);
+    await client.query(
+      `INSERT INTO public.club_division_history(club_id,season_id,from_division,to_division)
+       VALUES($1,$2,$3,$4) ON CONFLICT(club_id,season_id) DO NOTHING`,
+      [move.clubId,seasonId,move.from,move.to]
+    );
+  }
+  await client.query(
+    `UPDATE public.seasons SET status='completed',end_date=COALESCE(end_date,CURRENT_DATE),updated_at=now()
+     WHERE id IN (SELECT s.id FROM public.seasons s JOIN public.competitions c ON c.id=s.competition_id
+                  WHERE c.country=$1 AND c.competition_type='league' AND s.status='active')`,
+    [club.country]
+  );
+  return moves;
 }
 
 function poisson(lambda: number) {
@@ -338,8 +420,15 @@ export async function POST(request: NextRequest) {
       [seasonId, clubId]
     );
     if (!nextResult.rowCount) {
+      const completed = await finishLeagueSeason(client, { id:clubId, country:(await client.query("SELECT country,country_code,division FROM public.clubs WHERE id=$1",[clubId])).rows[0].country,
+        country_code:(await client.query("SELECT country_code FROM public.clubs WHERE id=$1",[clubId])).rows[0].country_code,
+        division:(await client.query("SELECT division FROM public.clubs WHERE id=$1",[clubId])).rows[0].division }, seasonId);
       await client.query("COMMIT");
-      return NextResponse.json({ status: "complete", message: "Não há mais jogos por disputar neste campeonato." });
+      return NextResponse.json({
+        status: "complete",
+        message: "Época concluída. Foram aplicadas as promoções e despromoções.",
+        movements: completed
+      });
     }
     const selectedMatch = nextResult.rows[0];
     const roundMatches = await client.query(
