@@ -351,7 +351,7 @@ export async function POST(request: NextRequest) {
        ORDER BY m.id FOR UPDATE OF m`,
       [seasonId, selectedMatch.round_no]
     );
-    let userMatch: { id: string; round: number; homeName: string; awayName: string; homeGoals: number; awayGoals: number } | null = null;
+    let userMatch: { id: string; round: number; homeName: string; awayName: string; homeGoals: number; awayGoals: number; events: Array<{ minute:number; type:string; description:string; clubId:string }> } | null = null;
 
     const updateStanding = async (teamId: string, scored: number, conceded: number) => {
       const win = scored > conceded ? 1 : 0;
