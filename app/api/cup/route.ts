@@ -105,8 +105,11 @@ export async function POST(request:NextRequest){
     const results=[];
     for(const match of scheduled.rows){
       const ratings=await client.query(
-        "SELECT COALESCE(AVG(overall),50)::float AS strength FROM public.players WHERE club_id=ANY($1::uuid[]) GROUP BY club_id",[ [match.home_club_id,match.away_club_id] ]);
-      const homeRating=ratings.rows[0]?.strength??50,awayRating=ratings.rows[1]?.strength??50;
+        `SELECT
+          (SELECT COALESCE(AVG(overall),50)::float FROM public.players WHERE club_id=$1) AS home,
+          (SELECT COALESCE(AVG(overall),50)::float FROM public.players WHERE club_id=$2) AS away`,
+        [match.home_club_id,match.away_club_id]);
+      const homeRating=ratings.rows[0].home,awayRating=ratings.rows[0].away;
       let homeGoals=poisson(Math.max(.25,1.35+(homeRating-awayRating)*.025));
       let awayGoals=poisson(Math.max(.2,1.15+(awayRating-homeRating)*.025));
       let winnerId:string;
