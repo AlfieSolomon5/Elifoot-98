@@ -124,7 +124,7 @@ async function teamStrength(client: PoolClient, clubId: string) {
        AND (p.injury_until IS NULL OR p.injury_until <= CURRENT_DATE)
        AND p.suspension_matches = 0
        AND (NOT EXISTS (SELECT 1 FROM public.club_tactics t WHERE t.club_id = p.club_id)
-            OR p.id = ANY((SELECT t.starting_player_ids FROM public.club_tactics t WHERE t.club_id = p.club_id)))`,
+            OR p.id = ANY(SELECT unnest(t.starting_player_ids) FROM public.club_tactics t WHERE t.club_id = p.club_id))`,
     [clubId]
   );
   return result.rows[0] as { attack: number; defence: number; overall: number; strategy: string; formation: string };
