@@ -118,9 +118,11 @@ async function teamStrength(client: PoolClient, clubId: string) {
        COALESCE(AVG(overall) FILTER (WHERE position IN ('FW','MF')), 50)::float AS attack,
        COALESCE(AVG(overall) FILTER (WHERE position IN ('DF','GK')), 50)::float AS defence,
        COALESCE(AVG(overall), 50)::float AS overall
-     FROM public.players WHERE club_id = $1
-       AND (injury_until IS NULL OR injury_until <= CURRENT_DATE)
-       AND suspension_matches = 0`,
+     FROM public.players p WHERE p.club_id = $1
+       AND (p.injury_until IS NULL OR p.injury_until <= CURRENT_DATE)
+       AND p.suspension_matches = 0
+       AND (NOT EXISTS (SELECT 1 FROM public.club_tactics t WHERE t.club_id = p.club_id)
+            OR p.id = ANY((SELECT t.starting_player_ids FROM public.club_tactics t WHERE t.club_id = p.club_id)))`,
     [clubId]
   );
   return result.rows[0] as { attack: number; defence: number; overall: number };
