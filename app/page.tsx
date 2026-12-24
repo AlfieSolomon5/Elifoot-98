@@ -19,6 +19,7 @@ type MarketPlayer = {
   marketValueCents: string; wageCents: string; transferListed: boolean;
   clubId: string; clubName: string; country: string; division: number;
 };
+type MarketOffer = { id:string; status:string; amountCents:string; playerName:string; sellingClub:string; buyingClub:string; offeredAt:string };
 const sections = ["Visão geral", "Plantel", "Táticas", "Calendário", "Classificação", "Taça", "Finanças", "Mercado"];
 const positionNames: Record<string, string> = { GK: "Guarda-redes", DF: "Defesa", MF: "Médio", FW: "Avançado" };
 const countries = [
@@ -35,6 +36,7 @@ export default function Home() {
   const [section, setSection] = useState("Visão geral");
   const [clubData, setClubData] = useState<Club[]>([]);
   const [marketPlayers, setMarketPlayers] = useState<MarketPlayer[]>([]);
+  const [marketOffers, setMarketOffers] = useState<MarketOffer[]>([]);
   const [dataSource, setDataSource] = useState<"loading" | "database" | "demo">("loading");
   const [marketMessage, setMarketMessage] = useState("");
   const [marketBusy, setMarketBusy] = useState("");
@@ -248,6 +250,19 @@ export default function Home() {
     }
   }
 
+  async function refreshMarket(clubId: string) {
+    const response = await fetch(`/api/market?clubId=${clubId}`);
+    const data = await response.json();
+    if (!response.ok) throw new Error(data.message || "Não foi possível atualizar o mercado.");
+    setMarketPlayers(data.players ?? []);
+    setMarketOffers(data.offers ?? []);
+  }
+
+  useEffect(() => {
+    if (section !== "Mercado" || !selectedClub?.id) return;
+    refreshMarket(selectedClub.id).catch((error) => setMarketMessage(error.message));
+  }, [section, selectedClub?.id]);
+
   async function makeOffer(player: MarketPlayer) {
     if (!selectedClub) return;
     setMarketBusy(player.id);
@@ -265,7 +280,13 @@ export default function Home() {
       });
       const result = await response.json();
       if (!response.ok) throw new Error(result.message || "Não foi possível enviar a proposta.");
-      setMarketMessage(`Proposta enviada por ${player.playerName}. Aguarda a resposta do clube.`);
+      setMarketMessage(result.message || "Proposta processada.");
+      await refreshMarket(selectedClub.id);
+      const clubsResponse = await fetch("/api/clubs");
+      if (clubsResponse.ok) {
+        const clubsData = await clubsResponse.json();
+        setClubData(clubsData.clubs ?? []);
+      }
     } catch (error) {
       setMarketMessage(error instanceof Error ? error.message : "Erro ao enviar proposta.");
     } finally {
@@ -371,7 +392,7 @@ export default function Home() {
             {section === "Finanças" && <div className="inset"><h2>TESOURARIA DO CLUBE</h2><div className="finance-total">{(cash / 1000000).toFixed(2)} M€</div><div className="summary-row"><span>Saldo disponível</span><b>{cash.toLocaleString("pt-PT")} €</b></div><div className="summary-row"><span>Orçamento para transferências</span><b>{money(selectedClub?.budgetCents ?? 0)}</b></div></div>}
             {section === "Mercado" && <div className="inset table-inset">
               <h2>MERCADO DE TRANSFERÊNCIAS — JOGADORES DISPONÍVEIS</h2>
-              <p>Escolhe um jogador e apresenta uma proposta ao clube vendedor. Os valores são indicativos.</p>
+              <p>Apresenta uma proposta pelo valor de mercado. A inteligência artificial responde e, se aceitar, a transferência é concluída de imediato.</p>
               {marketMessage && <div className="news-box"><b>INFORMAÇÃO</b><p>{marketMessage}</p></div>}
               <table><thead><tr><th>JOGADOR</th><th>CLUBE</th><th>DIV.</th><th>VALOR</th><th>QUAL.</th><th>PROPOSTA</th></tr></thead>
                 <tbody>{visibleMarketPlayers.slice(0, 80).map((player) => <tr key={player.id}>
@@ -381,7 +402,9 @@ export default function Home() {
                   <td><button className="action-button" disabled={marketBusy === player.id || !selectedClub} onClick={() => makeOffer(player)}>{marketBusy === player.id ? "A ENVIAR..." : "PROPOR"}</button></td>
                 </tr>)}</tbody>
               </table>
-              <p className="demo-warning">As propostas ficam registadas na base de dados. A resposta automática dos clubes e a conclusão das transferências serão implementadas na próxima etapa.</p>
+              <h2>ÚLTIMAS PROPOSTAS E TRANSFERÊNCIAS</h2>
+              {marketOffers.length ? <table><thead><tr><th>JOGADOR</th><th>CLUBE VENDEDOR</th><th>VALOR</th><th>ESTADO</th></tr></thead><tbody>{marketOffers.map((offer) => <tr key={offer.id}><td><b>{offer.playerName}</b></td><td>{offer.sellingClub}</td><td>{money(offer.amountCents)}</td><td>{offer.status === "completed" ? "TRANSFERÊNCIA CONCLUÍDA" : offer.status === "rejected" ? "PROPOSTA REJEITADA" : offer.status.toUpperCase()}</td></tr>)}</tbody></table> : <p className="demo-warning">Ainda não apresentaste propostas nesta carreira.</p>}
+              <p className="demo-warning">As propostas são avaliadas pela inteligência artificial. O saldo do comprador e do vendedor é atualizado e o histórico da transferência fica guardado.</p>
             </div>}
           </section>
         </div>
