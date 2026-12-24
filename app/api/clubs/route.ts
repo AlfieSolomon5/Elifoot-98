@@ -1,0 +1,44 @@
+import { NextResponse } from "next/server";
+import { db } from "@/lib/db";
+
+export const runtime = "nodejs";
+export const dynamic = "force-dynamic";
+
+export async function GET() {
+  try {
+    const result = await db.query(
+      `SELECT
+         c.id,
+         c.name,
+         c.short_name AS "shortName",
+         c.city,
+         c.stadium,
+         c.budget_cents::text AS "budgetCents",
+         COALESCE(
+           json_agg(
+             json_build_object(
+               'id', p.id,
+               'name', p.full_name,
+               'position', p.position,
+               'shirtNumber', p.shirt_number,
+               'rating', p.overall,
+               'age', EXTRACT(YEAR FROM AGE(DATE '1998-07-01', p.birth_date))::int
+             ) ORDER BY p.shirt_number NULLS LAST, p.full_name
+           ) FILTER (WHERE p.id IS NOT NULL),
+           '[]'::json
+         ) AS players
+       FROM public.clubs c
+       LEFT JOIN public.players p ON p.club_id = c.id
+       GROUP BY c.id
+       ORDER BY c.name`
+    );
+
+    return NextResponse.json({ status: "ok", clubs: result.rows });
+  } catch (error) {
+    console.error("Clubs API failed:", error);
+    return NextResponse.json(
+      { status: "error", message: "Não foi possível carregar os clubes." },
+      { status: 503 }
+    );
+  }
+}
