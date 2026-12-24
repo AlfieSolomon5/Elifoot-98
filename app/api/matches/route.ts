@@ -275,7 +275,7 @@ export async function GET(request: NextRequest) {
   try {
     await client.query("BEGIN");
     const { club, seasonId } = await prepareLeague(client, clubId);
-    const [fixtures, table] = await Promise.all([
+    const [fixtures, table, latestEvents] = await Promise.all([
       client.query(
         `SELECT m.id, m.round_no AS "round", m.status,
                 m.home_goals AS "homeGoals", m.away_goals AS "awayGoals",
