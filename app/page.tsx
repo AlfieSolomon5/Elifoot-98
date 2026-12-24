@@ -11,6 +11,7 @@ type Club = {
 type Fixture = { id: string; round: number; status: string; homeGoals: number | null; awayGoals: number | null; homeName: string; awayName: string; homeClubId: string; awayClubId: string };
 type MatchEvent = { minute:number; type:string; description:string; clubId:string };
 type CupMatch = { id:string; round:number; status:string; homeGoals:number|null; awayGoals:number|null; homeName:string; awayName:string; winnerName:string|null };
+type CupFixture = { id:string; round:number; status:string; homeGoals:number|null; awayGoals:number|null; homeName:string; awayName:string; competitionName:string };
 type CupData = { country:string; seasonName:string; matches:CupMatch[]; winner:string|null };
 type Standing = { clubId: string; name: string; played: number; wins: number; draws: number; losses: number; goalsFor: number; goalsAgainst: number; points: number };
 type MarketPlayer = {
@@ -42,6 +43,7 @@ export default function Home() {
   const [cash, setCash] = useState(0);
   const [lastResult, setLastResult] = useState("Ainda não disputaste qualquer jogo.");
   const [fixtures, setFixtures] = useState<Fixture[]>([]);
+  const [cupFixtures, setCupFixtures] = useState<CupFixture[]>([]);
   const [standings, setStandings] = useState<Standing[]>([]);
   const [matchBusy, setMatchBusy] = useState(false);
   const [matchEvents, setMatchEvents] = useState<MatchEvent[]>([]);
@@ -99,6 +101,7 @@ export default function Home() {
     const data = await response.json();
     if (!response.ok) throw new Error(data.message || "Não foi possível carregar o campeonato.");
     setFixtures(data.fixtures ?? []);
+    setCupFixtures(data.cupFixtures ?? []);
     setStandings(data.standings ?? []);
     setMatchEvents(data.latestMatchEvents ?? []);
     const playedMatches = (data.fixtures ?? []).filter((match: Fixture) => match.status === "played");
@@ -342,7 +345,7 @@ export default function Home() {
               <button className="action-button" onClick={saveTactics} disabled={tacticsBusy || startingPlayerIds.length !== 11}>{tacticsBusy ? "A GUARDAR..." : "GUARDAR TÁTICAS E ONZE"}</button>
               <p className="demo-warning">A formação e a estratégia influenciam o motor de jogo. Os titulares definem a força inicial; até cinco suplentes ficam registados para a gestão do jogo. Não existe fadiga.</p>
             </div>}
-            {section === "Calendário" && <div className="inset table-inset"><h2>CALENDÁRIO DE JOGOS</h2><table><thead><tr><th>JORN.</th><th>JOGO</th><th>RESULTADO</th><th>ESTADO</th></tr></thead><tbody>{fixtures.map((item) => <tr key={item.id}><td>{item.round}</td><td>{item.homeName} — {item.awayName}</td><td>{item.status === "played" ? `${item.homeGoals} - ${item.awayGoals}` : "—"}</td><td>{item.status === "played" ? "JOGADO" : "POR DISPUTAR"}</td></tr>)}</tbody></table><button className="action-button" onClick={playMatch} disabled={matchBusy}>{matchBusy ? "A SIMULAR..." : "▶  SIMULAR PRÓXIMO JOGO"}</button></div>}
+            {section === "Calendário" && <div className="inset table-inset"><h2>CALENDÁRIO DE JOGOS</h2><h3>CAMPEONATO</h3><table><thead><tr><th>JORN.</th><th>JOGO</th><th>RESULTADO</th><th>ESTADO</th></tr></thead><tbody>{fixtures.map((item) => <tr key={item.id}><td>{item.round}</td><td>{item.homeName} — {item.awayName}</td><td>{item.status === "played" ? `${item.homeGoals} - ${item.awayGoals}` : "—"}</td><td>{item.status === "played" ? "JOGADO" : "POR DISPUTAR"}</td></tr>)}</tbody></table><h3>TAÇA NACIONAL</h3><table><thead><tr><th>FASE</th><th>JOGO</th><th>RESULTADO</th><th>ESTADO</th></tr></thead><tbody>{cupFixtures.length ? cupFixtures.map((item) => <tr key={item.id}><td>{["","32 clubes","Oitavos","Quartos","Meias-finais","Final"][item.round] ?? item.round}</td><td>{item.homeName} — {item.awayName}</td><td>{item.status === "played" ? `${item.homeGoals} - ${item.awayGoals}` : "—"}</td><td>{item.status === "played" ? "JOGADO" : "POR DISPUTAR"}</td></tr>) : <tr><td colSpan={4}>A taça nacional ainda não tem jogos associados ao teu clube.</td></tr>}</tbody></table><button className="action-button" onClick={playMatch} disabled={matchBusy}>{matchBusy ? "A SIMULAR..." : "▶  SIMULAR PRÓXIMO JOGO DO CAMPEONATO"}</button></div>}
             {section === "Classificação" && <div className="inset table-inset"><h2>CLASSIFICAÇÃO — {selectedClub?.country.toUpperCase()} · {division}.ª DIVISÃO</h2><table><thead><tr><th>#</th><th>CLUBE</th><th>J</th><th>P</th></tr></thead><tbody>{standings.map((item, i) => <tr key={item.clubId}><td>{i + 1}</td><td><b>{item.name}</b></td><td>{item.played}</td><td>{item.points}</td></tr>)}</tbody></table></div>}
             {section === "Taça" && <div className="inset table-inset">
               <h2>{selectedClub ? `TAÇA DE ${selectedClub.country.toUpperCase()}` : "TAÇA NACIONAL"}</h2>
