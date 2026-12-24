@@ -7,6 +7,8 @@ type Club = {
   id: string; name: string; shortName: string; city: string | null; stadium: string | null;
   budgetCents: string; country: string; countryCode: string; division: number; players: Player[];
 };
+type Fixture = { id: string; round: number; status: string; homeGoals: number | null; awayGoals: number | null; homeName: string; awayName: string; homeClubId: string; awayClubId: string };
+type Standing = { clubId: string; name: string; played: number; wins: number; draws: number; losses: number; goalsFor: number; goalsAgainst: number; points: number };
 type MarketPlayer = {
   id: string; playerName: string; position: string; overall: number; potential: number;
   marketValueCents: string; wageCents: string; transferListed: boolean;
@@ -35,6 +37,9 @@ export default function Home() {
   const [points, setPoints] = useState(0);
   const [cash, setCash] = useState(0);
   const [lastResult, setLastResult] = useState("Ainda não disputaste qualquer jogo.");
+  const [fixtures, setFixtures] = useState<Fixture[]>([]);
+  const [standings, setStandings] = useState<Standing[]>([]);
+  const [matchBusy, setMatchBusy] = useState(false);
 
   useEffect(() => {
     let active = true;
@@ -156,22 +161,22 @@ export default function Home() {
                 <div className="inset">
                   <h2>ÚLTIMO RESULTADO</h2><div className="scoreboard">{lastResult}</div>
                   <h2>PRÓXIMO JOGO</h2><div className="fixture"><span>{selectedClub?.name ?? "O teu clube"}</span><b>VS</b><span>ADVERSÁRIO</span></div>
-                  <button className="action-button" onClick={playMatch} disabled={!selectedClub}>▶ &nbsp; DISPUTAR JOGO</button>
-                  <p className="demo-warning">Motor de jogo provisório: os resultados ainda não ficam gravados.</p>
+                  <button className="action-button" onClick={playMatch} disabled={!selectedClub || matchBusy}>{matchBusy ? "A SIMULAR..." : "▶  DISPUTAR JOGO"}</button>
+                  <p className="demo-warning">Motor de jogo ativo: resultados e classificação gravados na Neon.</p>
                 </div>
                 <div className="inset">
                   <h2>RESUMO DA ÉPOCA</h2>
                   <div className="summary-row"><span>Jogos disputados</span><b>{played}</b></div>
                   <div className="summary-row"><span>Pontos conquistados</span><b>{points}</b></div>
-                  <div className="summary-row"><span>Jogadores no plantel</span><b>{players.length}</b></div>
+                  <div className="summary-row"><span>Jogadores no plantel</span><b>{players.length}</b></div>\n                  <div className="summary-row"><span>Próxima jornada</span><b>{fixtures.find((item) => item.status === "scheduled")?.round ?? "Fim"}</b></div>
                   <div className="summary-row"><span>Orçamento disponível</span><b>{(cash / 1000000).toFixed(2)} M€</b></div>
                   <div className="news-box"><b>NOTÍCIA DO CLUBE</b><p>O treinador prepara a equipa para uma nova jornada.</p></div>
                 </div>
               </div>
             </>}
             {section === "Plantel" && <div className="inset table-inset"><h2>PLANTEL PRINCIPAL — {players.length} JOGADORES</h2><table><thead><tr><th>JOGADOR</th><th>POSIÇÃO</th><th>IDADE</th><th>VAL.</th></tr></thead><tbody>{players.map((player) => <tr key={player.id}><td><b>{player.name}</b></td><td>{positionNames[player.position] ?? player.position}</td><td>{player.age}</td><td className="rating-cell">{player.rating}</td></tr>)}</tbody></table></div>}
-            {section === "Calendário" && <div className="inset"><h2>CALENDÁRIO DE JOGOS</h2><div className="summary-row"><span>Jornada {played + 1}</span><b>{selectedClub?.name} — Adversário</b></div><div className="summary-row"><span>Estado</span><b>Por disputar</b></div><button className="action-button" onClick={playMatch}>▶ &nbsp; SIMULAR PRÓXIMO JOGO</button></div>}
-            {section === "Classificação" && <div className="inset table-inset"><h2>CLASSIFICAÇÃO — {selectedClub?.country.toUpperCase()} · {division}.ª DIVISÃO</h2><table><thead><tr><th>#</th><th>CLUBE</th><th>J</th><th>P</th></tr></thead><tbody>{availableClubs.map((item, i) => <tr key={item.id}><td>{i + 1}</td><td><b>{item.name}</b></td><td>{item.id === selectedClub?.id ? played : 0}</td><td>{item.id === selectedClub?.id ? points : 0}</td></tr>)}</tbody></table></div>}
+            {section === "Calendário" && <div className="inset table-inset"><h2>CALENDÁRIO DE JOGOS</h2><table><thead><tr><th>JORN.</th><th>JOGO</th><th>RESULTADO</th><th>ESTADO</th></tr></thead><tbody>{fixtures.map((item) => <tr key={item.id}><td>{item.round}</td><td>{item.homeName} — {item.awayName}</td><td>{item.status === "played" ? `${item.homeGoals} - ${item.awayGoals}` : "—"}</td><td>{item.status === "played" ? "JOGADO" : "POR DISPUTAR"}</td></tr>)}</tbody></table><button className="action-button" onClick={playMatch} disabled={matchBusy}>{matchBusy ? "A SIMULAR..." : "▶  SIMULAR PRÓXIMO JOGO"}</button></div>}
+            {section === "Classificação" && <div className="inset table-inset"><h2>CLASSIFICAÇÃO — {selectedClub?.country.toUpperCase()} · {division}.ª DIVISÃO</h2><table><thead><tr><th>#</th><th>CLUBE</th><th>J</th><th>P</th></tr></thead><tbody>{standings.map((item, i) => <tr key={item.clubId}><td>{i + 1}</td><td><b>{item.name}</b></td><td>{item.played}</td><td>{item.points}</td></tr>)}</tbody></table></div>}
             {section === "Finanças" && <div className="inset"><h2>TESOURARIA DO CLUBE</h2><div className="finance-total">{(cash / 1000000).toFixed(2)} M€</div><div className="summary-row"><span>Saldo disponível</span><b>{cash.toLocaleString("pt-PT")} €</b></div><div className="summary-row"><span>Orçamento para transferências</span><b>{money(selectedClub?.budgetCents ?? 0)}</b></div></div>}
             {section === "Mercado" && <div className="inset table-inset">
               <h2>MERCADO DE TRANSFERÊNCIAS — JOGADORES DISPONÍVEIS</h2>
