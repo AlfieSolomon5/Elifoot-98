@@ -20,7 +20,8 @@ type MarketPlayer = {
   clubId: string; clubName: string; country: string; division: number;
 };
 type MarketOffer = { id:string; status:string; amountCents:string; playerName:string; sellingClub:string; buyingClub:string; offeredAt:string };
-const sections = ["Visão geral", "Plantel", "Táticas", "Calendário", "Classificação", "Taça", "Finanças", "Mercado"];
+type Auction = { id:string; playerId:string; playerName:string; position:string; overall:number; startingBidCents:string; currentBidCents:string; roundsRemaining:number; sellerClub:string; highestBidder:string|null };
+const sections = ["Visão geral", "Plantel", "Táticas", "Calendário", "Classificação", "Taça", "Finanças", "Mercado", "Leilões"];
 const positionNames: Record<string, string> = { GK: "Guarda-redes", DF: "Defesa", MF: "Médio", FW: "Avançado" };
 const countries = [
   { code: "PT", name: "Portugal" }, { code: "ES", name: "Espanha" },
@@ -37,6 +38,9 @@ export default function Home() {
   const [clubData, setClubData] = useState<Club[]>([]);
   const [marketPlayers, setMarketPlayers] = useState<MarketPlayer[]>([]);
   const [marketOffers, setMarketOffers] = useState<MarketOffer[]>([]);
+  const [auctions, setAuctions] = useState<Auction[]>([]);
+  const [auctionMessage, setAuctionMessage] = useState("");
+  const [auctionBusy, setAuctionBusy] = useState("");
   const [dataSource, setDataSource] = useState<"loading" | "database" | "demo">("loading");
   const [marketMessage, setMarketMessage] = useState("");
   const [marketBusy, setMarketBusy] = useState("");
@@ -206,6 +210,8 @@ export default function Home() {
         setLastResult(result.message);
       }
       await refreshLeague(selectedClub.id);
+      await fetch("/api/auctions", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ action: "advance", countryCode: selectedClub.countryCode, clubId: selectedClub.id }) });
+      if (section === "Leilões") await refreshAuctions();
     } catch (error) {
       setLastResult(error instanceof Error ? error.message : "Erro no motor de jogo.");
     } finally {
@@ -291,6 +297,47 @@ export default function Home() {
       setMarketMessage(error instanceof Error ? error.message : "Erro ao enviar proposta.");
     } finally {
       setMarketBusy("");
+    }
+  }
+
+  async function refreshAuctions() {
+    if (!selectedClub) return;
+    const response = await fetch(`/api/auctions?countryCode=${selectedClub.countryCode}`);
+    const data = await response.json();
+    if (!response.ok) throw new Error(data.message || "Não foi possível carregar os leilões.");
+    setAuctions(data.auctions ?? []);
+  }
+
+  useEffect(() => {
+    if (section !== "Leilões" || !selectedClub) return;
+    refreshAuctions().catch((error) => setAuctionMessage(error.message));
+  }, [section, selectedClub?.countryCode]);
+
+  async function bidOnAuction(auction: Auction) {
+    if (!selectedClub) return;
+    const base = Number(auction.currentBidCents || auction.startingBidCents);
+    const bidCents = Math.ceil(base * 1.05);
+    setAuctionBusy(auction.id);
+    setAuctionMessage("");
+    try {
+      const response = await fetch("/api/auctions", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ action: "bid", auctionId: auction.id, clubId: selectedClub.id, bidCents }),
+      });
+      const data = await response.json();
+      if (!response.ok) throw new Error(data.message || "Não foi possível licitar.");
+      setAuctionMessage(data.message);
+      await refreshAuctions();
+      const clubsResponse = await fetch("/api/clubs");
+      if (clubsResponse.ok) {
+        const clubsData = await clubsResponse.json();
+        setClubData(clubsData.clubs ?? []);
+      }
+    } catch (error) {
+      setAuctionMessage(error instanceof Error ? error.message : "Erro ao licitar.");
+    } finally {
+      setAuctionBusy("");
     }
   }
 
@@ -390,6 +437,22 @@ export default function Home() {
               <p className="demo-warning">Todos os 32 clubes do país participam. Os jogos de cada ronda são simulados em simultâneo; em caso de empate, há prolongamento representado no resultado final.</p>
             </div>}
             {section === "Finanças" && <div className="inset"><h2>TESOURARIA DO CLUBE</h2><div className="finance-total">{(cash / 1000000).toFixed(2)} M€</div><div className="summary-row"><span>Saldo disponível</span><b>{cash.toLocaleString("pt-PT")} €</b></div><div className="summary-row"><span>Orçamento para transferências</span><b>{money(selectedClub?.budgetCents ?? 0)}</b></div></div>}
+            {section === "Leilões" && <div className="inset table-inset">
+              <h2>MERCADO DE LEILÕES — JOGADORES EM DISPUTA</h2>
+              <p>Os leilões avançam com cada jornada. Os clubes da inteligência artificial também licitam; o valor só é debitado no fim, se venceres.</p>
+              {auctionMessage && <div className="news-box"><b>INFORMAÇÃO</b><p>{auctionMessage}</p></div>}
+              <table><thead><tr><th>JOGADOR</th><th>VENDEDOR</th><th>QUAL.</th><th>LANCE ATUAL</th><th>MAIOR LICITADOR</th><th>DURAÇÃO</th><th>AÇÃO</th></tr></thead>
+                <tbody>{auctions.length ? auctions.map((auction) => <tr key={auction.id}>
+                  <td><b>{auction.playerName}</b><br/><small>{positionNames[auction.position] ?? auction.position}</small></td>
+                  <td>{auction.sellerClub}</td><td className="rating-cell">{auction.overall}</td>
+                  <td>{money(auction.currentBidCents === "0" ? auction.startingBidCents : auction.currentBidCents)}</td>
+                  <td>{auction.highestBidder ?? "Sem licitador"}</td>
+                  <td>{auction.roundsRemaining} jornada(s)</td>
+                  <td><button className="action-button" disabled={auctionBusy === auction.id || !selectedClub || auction.highestBidder === selectedClub.name} onClick={() => bidOnAuction(auction)}>{auctionBusy === auction.id ? "A LICITAR..." : auction.highestBidder === selectedClub?.name ? "A LIDERAR" : "LICITAR +5%"}</button></td>
+                </tr>) : <tr><td colSpan={7}>Não existem leilões ativos. Avança uma jornada para abrir novos leilões.</td></tr>}</tbody>
+              </table>
+              <p className="demo-warning">Cada jornada atualiza os lances da IA e reduz a duração dos leilões. Os jogadores adjudicados são transferidos automaticamente e o negócio fica no histórico.</p>
+            </div>}
             {section === "Mercado" && <div className="inset table-inset">
               <h2>MERCADO DE TRANSFERÊNCIAS — JOGADORES DISPONÍVEIS</h2>
               <p>Apresenta uma proposta pelo valor de mercado. A inteligência artificial responde e, se aceitar, a transferência é concluída de imediato.</p>
