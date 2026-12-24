@@ -95,6 +95,7 @@ export default function Home() {
     if (!response.ok) throw new Error(data.message || "Não foi possível carregar o campeonato.");
     setFixtures(data.fixtures ?? []);
     setStandings(data.standings ?? []);
+    setMatchEvents(data.latestMatchEvents ?? []);
     const playedMatches = (data.fixtures ?? []).filter((match: Fixture) => match.status === "played");
     setPlayed(playedMatches.length);
     const ownStanding = (data.standings ?? []).find((item: Standing) => item.clubId === clubId);
