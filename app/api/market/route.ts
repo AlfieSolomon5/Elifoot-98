@@ -68,6 +68,8 @@ export async function POST(request: NextRequest) {
     );
     if (!playerResult.rowCount) throw new Error("Jogador não encontrado.");
     const player = playerResult.rows[0];
+    const auctionCheck = await client.query("SELECT 1 FROM public.player_auctions WHERE player_id=$1 AND status='active' LIMIT 1", [playerId]);
+    if (auctionCheck.rowCount) throw new Error("Este jogador está num leilão ativo. Apresenta um lance no mercado de leilões.");
     const sellingClubId = player.sellingClubId as string;
     if (sellingClubId === buyingClubId) throw new Error("Não podes contratar um jogador do teu próprio clube.");
 
