@@ -10,13 +10,15 @@ type Club = {
 };
 type Fixture = { id: string; round: number; status: string; homeGoals: number | null; awayGoals: number | null; homeName: string; awayName: string; homeClubId: string; awayClubId: string };
 type MatchEvent = { minute:number; type:string; description:string; clubId:string };
+type CupMatch = { id:string; round:number; status:string; homeGoals:number|null; awayGoals:number|null; homeName:string; awayName:string; winnerName:string|null };
+type CupData = { country:string; seasonName:string; matches:CupMatch[]; winner:string|null };
 type Standing = { clubId: string; name: string; played: number; wins: number; draws: number; losses: number; goalsFor: number; goalsAgainst: number; points: number };
 type MarketPlayer = {
   id: string; playerName: string; position: string; overall: number; potential: number;
   marketValueCents: string; wageCents: string; transferListed: boolean;
   clubId: string; clubName: string; country: string; division: number;
 };
-const sections = ["Visão geral", "Plantel", "Táticas", "Calendário", "Classificação", "Finanças", "Mercado"];
+const sections = ["Visão geral", "Plantel", "Táticas", "Calendário", "Classificação", "Taça", "Finanças", "Mercado"];
 const positionNames: Record<string, string> = { GK: "Guarda-redes", DF: "Defesa", MF: "Médio", FW: "Avançado" };
 const countries = [
   { code: "PT", name: "Portugal" }, { code: "ES", name: "Espanha" },
@@ -50,6 +52,9 @@ export default function Home() {
   const [strategy, setStrategy] = useState("balanced");
   const [tacticsMessage, setTacticsMessage] = useState("");
   const [tacticsBusy, setTacticsBusy] = useState(false);
+  const [cupData, setCupData] = useState<CupData | null>(null);
+  const [cupBusy, setCupBusy] = useState(false);
+  const [cupMessage, setCupMessage] = useState("");
 
   useEffect(() => {
     let active = true;
@@ -203,6 +208,43 @@ export default function Home() {
     }
   }
 
+  async function refreshCup() {
+    if (!selectedClub) return;
+    const response = await fetch(`/api/cup?countryCode=${selectedClub.countryCode}`);
+    const data = await response.json();
+    if (!response.ok) throw new Error(data.message || "Não foi possível carregar a taça.");
+    setCupData(data);
+  }
+
+  useEffect(() => {
+    if (section !== "Taça" || !selectedClub) return;
+    refreshCup().catch((error) => setCupMessage(error.message));
+  }, [section, selectedClub?.countryCode]);
+
+  async function playCupRound() {
+    if (!selectedClub || cupBusy) return;
+    setCupBusy(true);
+    setCupMessage("");
+    try {
+      const response = await fetch("/api/cup", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ countryCode: selectedClub.countryCode }),
+      });
+      const data = await response.json();
+      if (!response.ok) throw new Error(data.message || "Não foi possível disputar a eliminatória.");
+      setCupData(data);
+      if (data.results?.length) {
+        setCupMessage(data.results.map((match: { homeName:string; awayName:string; homeGoals:number; awayGoals:number }) =>
+          `${match.homeName} ${match.homeGoals}-${match.awayGoals} ${match.awayName}`).join(" · "));
+      } else setCupMessage(data.message || "Taça atualizada.");
+    } catch (error) {
+      setCupMessage(error instanceof Error ? error.message : "Erro na taça.");
+    } finally {
+      setCupBusy(false);
+    }
+  }
+
   async function makeOffer(player: MarketPlayer) {
     if (!selectedClub) return;
     setMarketBusy(player.id);
@@ -302,6 +344,27 @@ export default function Home() {
             </div>}
             {section === "Calendário" && <div className="inset table-inset"><h2>CALENDÁRIO DE JOGOS</h2><table><thead><tr><th>JORN.</th><th>JOGO</th><th>RESULTADO</th><th>ESTADO</th></tr></thead><tbody>{fixtures.map((item) => <tr key={item.id}><td>{item.round}</td><td>{item.homeName} — {item.awayName}</td><td>{item.status === "played" ? `${item.homeGoals} - ${item.awayGoals}` : "—"}</td><td>{item.status === "played" ? "JOGADO" : "POR DISPUTAR"}</td></tr>)}</tbody></table><button className="action-button" onClick={playMatch} disabled={matchBusy}>{matchBusy ? "A SIMULAR..." : "▶  SIMULAR PRÓXIMO JOGO"}</button></div>}
             {section === "Classificação" && <div className="inset table-inset"><h2>CLASSIFICAÇÃO — {selectedClub?.country.toUpperCase()} · {division}.ª DIVISÃO</h2><table><thead><tr><th>#</th><th>CLUBE</th><th>J</th><th>P</th></tr></thead><tbody>{standings.map((item, i) => <tr key={item.clubId}><td>{i + 1}</td><td><b>{item.name}</b></td><td>{item.played}</td><td>{item.points}</td></tr>)}</tbody></table></div>}
+            {section === "Taça" && <div className="inset table-inset">
+              <h2>{selectedClub ? `TAÇA DE ${selectedClub.country.toUpperCase()}` : "TAÇA NACIONAL"}</h2>
+              <p>Competição eliminatória nacional: 32 clubes, cinco rondas, jogo único e final.</p>
+              {cupMessage && <div className="news-box"><p>{cupMessage}</p></div>}
+              {cupData?.winner && <div className="welcome-strip"><div><small>VENCEDOR DA TAÇA</small><h1>{cupData.winner}</h1></div></div>}
+              <div className="summary-row"><span>Época</span><b>{cupData?.seasonName ?? "A carregar..."}</b></div>
+              {[1,2,3,4,5].map((round) => {
+                const roundNames: Record<number,string> = {1:"Dezasseis-avos (32 clubes)",2:"Oitavos-de-final",3:"Quartos-de-final",4:"Meias-finais",5:"Final"};
+                const games = cupData?.matches.filter((match) => match.round === round) ?? [];
+                return <div key={round} className="cup-round">
+                  <h2>{roundNames[round]}</h2>
+                  {games.length ? <table><thead><tr><th>JOGO</th><th>RESULTADO</th><th>VENCEDOR</th></tr></thead><tbody>
+                    {games.map((match) => <tr key={match.id}><td>{match.homeName} — {match.awayName}</td><td>{match.status === "played" ? `${match.homeGoals} - ${match.awayGoals}` : "—"}</td><td>{match.winnerName ?? (match.status === "played" ? "Apurado" : "Por disputar")}</td></tr>)}
+                  </tbody></table> : <p className="demo-warning">Esta eliminatória ainda não foi sorteada.</p>}
+                </div>;
+              })}
+              <button className="action-button" onClick={playCupRound} disabled={cupBusy || !!cupData?.winner}>
+                {cupBusy ? "A DISPUTAR..." : cupData?.winner ? "TAÇA CONCLUÍDA" : "▶  DISPUTAR PRÓXIMA ELIMINATÓRIA"}
+              </button>
+              <p className="demo-warning">Todos os 32 clubes do país participam. Os jogos de cada ronda são simulados em simultâneo; em caso de empate, há prolongamento representado no resultado final.</p>
+            </div>}
             {section === "Finanças" && <div className="inset"><h2>TESOURARIA DO CLUBE</h2><div className="finance-total">{(cash / 1000000).toFixed(2)} M€</div><div className="summary-row"><span>Saldo disponível</span><b>{cash.toLocaleString("pt-PT")} €</b></div><div className="summary-row"><span>Orçamento para transferências</span><b>{money(selectedClub?.budgetCents ?? 0)}</b></div></div>}
             {section === "Mercado" && <div className="inset table-inset">
               <h2>MERCADO DE TRANSFERÊNCIAS — JOGADORES DISPONÍVEIS</h2>
