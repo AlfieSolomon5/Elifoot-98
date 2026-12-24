@@ -20,9 +20,16 @@ async function prepareCup(client:PoolClient, code:string){
     const inserted=await client.query("INSERT INTO public.competitions(name,country,competition_type,tier) VALUES($1,$2,'cup',NULL) RETURNING id",[cupNames[code],country]);
     competitionId=inserted.rows[0].id;
   } else competitionId=comp.rows[0].id;
-  const previous=await client.query("SELECT name,status FROM public.seasons WHERE competition_id=$1 ORDER BY start_date DESC NULLS LAST,created_at DESC LIMIT 1",[competitionId]);
+  const previous=await client.query("SELECT name FROM public.seasons WHERE competition_id=$1 ORDER BY start_date DESC NULLS LAST,created_at DESC LIMIT 1",[competitionId]);
+  const leagueSeason=await client.query(
+    `SELECT s.name FROM public.seasons s JOIN public.competitions c ON c.id=s.competition_id
+     WHERE c.country=$1 AND c.competition_type='league'
+     ORDER BY s.start_date DESC NULLS LAST,s.created_at DESC LIMIT 1`,[country]);
   let year=1998;
-  if(previous.rowCount){const parsed=Number(String(previous.rows[0].name).slice(0,4));if(Number.isFinite(parsed))year=previous.rows[0].status==="completed"?parsed+1:parsed;}
+  const parsedCup=previous.rowCount?Number(String(previous.rows[0].name).slice(0,4)):NaN;
+  const parsedLeague=leagueSeason.rowCount?Number(String(leagueSeason.rows[0].name).slice(0,4)):NaN;
+  if(Number.isFinite(parsedCup))year=parsedCup;
+  if(Number.isFinite(parsedLeague))year=Math.max(year,parsedLeague);
   const seasonName=`${year}/${String((year+1)%100).padStart(2,"0")}`;
   const season=await client.query(
     `INSERT INTO public.seasons(competition_id,name,start_date,end_date,status)
