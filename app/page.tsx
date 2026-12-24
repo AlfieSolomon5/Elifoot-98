@@ -9,6 +9,7 @@ type Club = {
   budgetCents: string; country: string; countryCode: string; division: number; players: Player[];
 };
 type Fixture = { id: string; round: number; status: string; homeGoals: number | null; awayGoals: number | null; homeName: string; awayName: string; homeClubId: string; awayClubId: string };
+type MatchEvent = { minute:number; type:string; description:string; clubId:string };
 type Standing = { clubId: string; name: string; played: number; wins: number; draws: number; losses: number; goalsFor: number; goalsAgainst: number; points: number };
 type MarketPlayer = {
   id: string; playerName: string; position: string; overall: number; potential: number;
@@ -41,6 +42,7 @@ export default function Home() {
   const [fixtures, setFixtures] = useState<Fixture[]>([]);
   const [standings, setStandings] = useState<Standing[]>([]);
   const [matchBusy, setMatchBusy] = useState(false);
+  const [matchEvents, setMatchEvents] = useState<MatchEvent[]>([]);
   const [tacticPlayers, setTacticPlayers] = useState<TacticPlayer[]>([]);
   const [startingPlayerIds, setStartingPlayerIds] = useState<string[]>([]);
   const [substitutePlayerIds, setSubstitutePlayerIds] = useState<string[]>([]);
@@ -188,6 +190,7 @@ export default function Home() {
       if (!response.ok) throw new Error(result.message || "Não foi possível simular o jogo.");
       if (result.match) {
         setLastResult(`${result.match.homeName}  ${result.match.homeGoals} - ${result.match.awayGoals}  ${result.match.awayName}`);
+        setMatchEvents(result.match.events ?? []);
       } else {
         setLastResult(result.message);
       }
@@ -269,6 +272,7 @@ export default function Home() {
               <div className="two-columns">
                 <div className="inset">
                   <h2>ÚLTIMO RESULTADO</h2><div className="scoreboard">{lastResult}</div>
+                  <h2>CRONOLOGIA DO ÚLTIMO JOGO</h2><div className="news-box">{matchEvents.length ? matchEvents.map((event, index) => <p key={`${event.minute}-${event.type}-${index}`}><b>{String(event.minute).padStart(2,"0")}'</b> — {event.description}</p>) : <p>A cronologia aparecerá depois de disputares uma partida.</p>}</div>
                   <h2>PRÓXIMO JOGO</h2><div className="fixture"><span>{selectedClub?.name ?? "O teu clube"}</span><b>VS</b><span>ADVERSÁRIO</span></div>
                   <button className="action-button" onClick={playMatch} disabled={!selectedClub || matchBusy}>{matchBusy ? "A SIMULAR..." : "▶  DISPUTAR JOGO"}</button>
                   <p className="demo-warning">Motor de jogo ativo: resultados e classificação gravados na Neon.</p>
