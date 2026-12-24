@@ -20,8 +20,8 @@ type MarketPlayer = {
   clubId: string; clubName: string; country: string; division: number;
 };
 type MarketOffer = { id:string; status:string; amountCents:string; playerName:string; sellingClub:string; buyingClub:string; offeredAt:string };
-type Auction = { id:string; playerId:string; playerName:string; position:string; overall:number; startingBidCents:string; currentBidCents:string; roundsRemaining:number; sellerClub:string; highestBidder:string|null };
-const sections = ["Visão geral", "Plantel", "Táticas", "Calendário", "Classificação", "Taça", "Finanças", "Mercado", "Leilões"];
+type Auction = { id:string; playerId:string; playerName:string; position:string; overall:number; startingBidCents:string; currentBidCents:string; roundsRemaining:number; sellerClub:string; highestBidder:string|null };\ntype Transfer = { id:string; seasonLabel:string; feeCents:string; transferredAt:string; playerName:string; position:string; overall:number; fromClub:string; toClub:string };
+const sections = ["Visão geral", "Plantel", "Táticas", "Calendário", "Classificação", "Taça", "Finanças", "Mercado", "Leilões", "Histórico"];
 const positionNames: Record<string, string> = { GK: "Guarda-redes", DF: "Defesa", MF: "Médio", FW: "Avançado" };
 const countries = [
   { code: "PT", name: "Portugal" }, { code: "ES", name: "Espanha" },
@@ -40,7 +40,7 @@ export default function Home() {
   const [marketOffers, setMarketOffers] = useState<MarketOffer[]>([]);
   const [auctions, setAuctions] = useState<Auction[]>([]);
   const [auctionMessage, setAuctionMessage] = useState("");
-  const [auctionBusy, setAuctionBusy] = useState("");
+  const [auctionBusy, setAuctionBusy] = useState("");\n  const [transfers, setTransfers] = useState<Transfer[]>([]);\n  const [transferMessage, setTransferMessage] = useState("");
   const [dataSource, setDataSource] = useState<"loading" | "database" | "demo">("loading");
   const [marketMessage, setMarketMessage] = useState("");
   const [marketBusy, setMarketBusy] = useState("");
@@ -211,7 +211,7 @@ export default function Home() {
       }
       await refreshLeague(selectedClub.id);
       if (result.match) {
-        await fetch("/api/auctions", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ action: "advance", countryCode: selectedClub.countryCode, clubId: selectedClub.id }) });
+        await fetch("/api/auctions", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ action: "advance", countryCode: selectedClub.countryCode, clubId: selectedClub.id }) });\n        const aiMarketResponse = await fetch("/api/transfers", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ action: "advance-ai", countryCode: selectedClub.countryCode, clubId: selectedClub.id }) });\n        const aiMarketData = await aiMarketResponse.json();\n        if (aiMarketData.transferred) setTransferMessage(aiMarketData.message);\n        if (section === "Histórico") await refreshTransfers();
         const clubsResponse = await fetch("/api/clubs");
         if (clubsResponse.ok) { const clubsData = await clubsResponse.json(); setClubData(clubsData.clubs ?? []); }
         if (section === "Leilões") await refreshAuctions();
@@ -303,6 +303,19 @@ export default function Home() {
       setMarketBusy("");
     }
   }
+
+  async function refreshTransfers() {
+    if (!selectedClub) return;
+    const response = await fetch(`/api/transfers?countryCode=${selectedClub.countryCode}`);
+    const data = await response.json();
+    if (!response.ok) throw new Error(data.message || "Não foi possível carregar o histórico.");
+    setTransfers(data.transfers ?? []);
+  }
+
+  useEffect(() => {
+    if (section !== "Histórico" || !selectedClub) return;
+    refreshTransfers().catch((error) => setTransferMessage(error.message));
+  }, [section, selectedClub?.countryCode]);
 
   async function refreshAuctions() {
     if (!selectedClub) return;
@@ -456,6 +469,20 @@ export default function Home() {
                 </tr>) : <tr><td colSpan={7}>Não existem leilões ativos. Avança uma jornada para abrir novos leilões.</td></tr>}</tbody>
               </table>
               <p className="demo-warning">Cada jornada atualiza os lances da IA e reduz a duração dos leilões. Os jogadores adjudicados são transferidos automaticamente e o negócio fica no histórico.</p>
+            </div>}
+            {section === "Histórico" && <div className="inset table-inset">
+              <h2>HISTÓRICO DE TRANSFERÊNCIAS</h2>
+              <p>Negócios concluídos entre clubes, incluindo compras diretas e adjudicações de leilões.</p>
+              {transferMessage && <div className="news-box"><b>ÚLTIMO NEGÓCIO DA IA</b><p>{transferMessage}</p></div>}
+              {transfers.length ? <table><thead><tr><th>ÉPOCA</th><th>JOGADOR</th><th>ORIGEM</th><th>DESTINO</th><th>VALOR</th><th>QUAL.</th><th>DATA</th></tr></thead>
+                <tbody>{transfers.map((transfer) => <tr key={transfer.id}>
+                  <td>{transfer.seasonLabel}</td>
+                  <td><b>{transfer.playerName}</b><br/><small>{positionNames[transfer.position] ?? transfer.position}</small></td>
+                  <td>{transfer.fromClub}</td><td>{transfer.toClub}</td><td>{money(transfer.feeCents)}</td>
+                  <td className="rating-cell">{transfer.overall}</td>
+                  <td>{new Date(transfer.transferredAt).toLocaleDateString("pt-PT")}</td>
+                </tr>)}</tbody></table> : <p className="demo-warning">Ainda não existem transferências registadas nesta liga.</p>}
+              <p className="demo-warning">Os clubes da IA podem comprar jogadores disponíveis e vender jogadores excedentários. A atividade é processada no avanço das jornadas.</p>
             </div>}
             {section === "Mercado" && <div className="inset table-inset">
               <h2>MERCADO DE TRANSFERÊNCIAS — JOGADORES DISPONÍVEIS</h2>
