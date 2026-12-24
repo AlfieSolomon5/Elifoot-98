@@ -358,7 +358,7 @@ export async function GET(request: NextRequest) {
   try {
     await client.query("BEGIN");
     const { club, seasonId } = await prepareLeague(client, clubId);
-    const [fixtures, table, latestEvents] = await Promise.all([
+    const [fixtures, table, latestEvents, cupFixtures] = await Promise.all([
       client.query(
         `SELECT m.id, m.round_no AS "round", m.status,
                 m.home_goals AS "homeGoals", m.away_goals AS "awayGoals",
@@ -392,9 +392,29 @@ export async function GET(request: NextRequest) {
          ORDER BY e.minute, e.created_at`,
         [seasonId, clubId]
       ),
+      client.query(
+        `SELECT m.id, m.round_no AS "round", m.status,
+                m.home_goals AS "homeGoals", m.away_goals AS "awayGoals",
+                h.name AS "homeName", a.name AS "awayName",
+                cp.name AS "competitionName"
+         FROM public.matches m
+         JOIN public.clubs h ON h.id=m.home_club_id
+         JOIN public.clubs a ON a.id=m.away_club_id
+         JOIN public.seasons cs ON cs.id=m.season_id
+         JOIN public.competitions cp ON cp.id=cs.competition_id
+         WHERE cp.country=$3 AND cp.competition_type='cup'
+           AND cs.id=(
+             SELECT s.id FROM public.seasons s
+             WHERE s.competition_id=cp.id
+             ORDER BY s.start_date DESC NULLS LAST,s.created_at DESC LIMIT 1
+           )
+           AND (m.home_club_id=$2 OR m.away_club_id=$2)
+         ORDER BY m.round_no,m.created_at`,
+        [seasonId, clubId, club.country]
+      ),
     ]);
     await client.query("COMMIT");
-    return NextResponse.json({ status: "ok", club, fixtures: fixtures.rows, standings: table.rows, latestMatchEvents: latestEvents.rows });
+    return NextResponse.json({ status: "ok", club, fixtures: fixtures.rows, cupFixtures: cupFixtures.rows, standings: table.rows, latestMatchEvents: latestEvents.rows });
   } catch (error) {
     await client.query("ROLLBACK");
     console.error("Matches GET failed:", error);
