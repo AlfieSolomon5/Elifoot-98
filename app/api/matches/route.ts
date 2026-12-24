@@ -184,22 +184,17 @@ export async function POST(request: NextRequest) {
       await client.query("COMMIT");
       return NextResponse.json({ status: "complete", message: "Não há mais jogos por disputar neste campeonato." });
     }
-    const match = nextResult.rows[0];
-    const [home, away] = await Promise.all([
-      teamStrength(client, match.home_club_id),
-      teamStrength(client, match.away_club_id),
-    ]);
-    const homeXg = clamp(1.25 + (home.attack - away.defence) * 0.035 + 0.22, 0.25, 3.4);
-    const awayXg = clamp(1.05 + (away.attack - home.defence) * 0.035, 0.2, 3.1);
-    const homeGoals = poisson(homeXg);
-    const awayGoals = poisson(awayXg);
-
-    await client.query(
-      `UPDATE public.matches
-       SET home_goals = $2, away_goals = $3, status = 'played', played_at = now()
-       WHERE id = $1`,
-      [match.id, homeGoals, awayGoals]
+    const selectedMatch = nextResult.rows[0];
+    const roundMatches = await client.query(
+      `SELECT m.*, h.name AS home_name, a.name AS away_name
+       FROM public.matches m
+       JOIN public.clubs h ON h.id = m.home_club_id
+       JOIN public.clubs a ON a.id = m.away_club_id
+       WHERE m.season_id = $1 AND m.round_no = $2 AND m.status = 'scheduled'
+       ORDER BY m.id FOR UPDATE OF m`,
+      [seasonId, selectedMatch.round_no]
     );
+    let userMatch: { id: string; round: number; homeName: string; awayName: string; homeGoals: number; awayGoals: number } | null = null;
 
     const updateStanding = async (teamId: string, scored: number, conceded: number) => {
       const win = scored > conceded ? 1 : 0;
@@ -215,24 +210,39 @@ export async function POST(request: NextRequest) {
         [seasonId, teamId, win, draw, loss, scored, conceded, win * 3 + draw]
       );
     };
-    await updateStanding(match.home_club_id, homeGoals, awayGoals);
-    await updateStanding(match.away_club_id, awayGoals, homeGoals);
 
-    const names = await client.query(
-      "SELECT id, name FROM public.clubs WHERE id = ANY($1::uuid[])",
-      [[match.home_club_id, match.away_club_id]]
-    );
-    const nameMap = new Map(names.rows.map((row) => [row.id, row.name]));
+    for (const match of roundMatches.rows) {
+      const [home, away] = await Promise.all([
+        teamStrength(client, match.home_club_id),
+        teamStrength(client, match.away_club_id),
+      ]);
+      const homeXg = clamp(1.25 + (home.attack - away.defence) * 0.035 + 0.22, 0.25, 3.4);
+      const awayXg = clamp(1.05 + (away.attack - home.defence) * 0.035, 0.2, 3.1);
+      const homeGoals = poisson(homeXg);
+      const awayGoals = poisson(awayXg);
+
+      await client.query(
+        `UPDATE public.matches
+         SET home_goals = $2, away_goals = $3, status = 'played', played_at = now()
+         WHERE id = $1`,
+        [match.id, homeGoals, awayGoals]
+      );
+      await updateStanding(match.home_club_id, homeGoals, awayGoals);
+      await updateStanding(match.away_club_id, awayGoals, homeGoals);
+
+      if (match.id === selectedMatch.id) {
+        userMatch = {
+          id: match.id, round: match.round_no,
+          homeName: match.home_name, awayName: match.away_name,
+          homeGoals, awayGoals,
+        };
+      }
+    }
     await client.query("COMMIT");
     return NextResponse.json({
       status: "ok",
-      match: {
-        id: match.id, round: match.round_no,
-        homeName: nameMap.get(match.home_club_id),
-        awayName: nameMap.get(match.away_club_id),
-        homeGoals, awayGoals,
-      },
-      expectedGoals: { home: Number(homeXg.toFixed(2)), away: Number(awayXg.toFixed(2)) },
+      match: userMatch,
+      matchesPlayedThisRound: roundMatches.rowCount,
     });
   } catch (error) {
     await client.query("ROLLBACK");
