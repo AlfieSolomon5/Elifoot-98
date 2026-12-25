@@ -49,7 +49,12 @@ export default function Home() {
   const [marketBusy, setMarketBusy] = useState("");
   const [played, setPlayed] = useState(0);
   const [points, setPoints] = useState(0);
-  const [cash, setCash] = useState(0);\n  const [contractPlayerId, setContractPlayerId] = useState("");\n  const [contractWage, setContractWage] = useState("");\n  const [contractYears, setContractYears] = useState("2");\n  const [contractMessage, setContractMessage] = useState("");\n  const [contractBusy, setContractBusy] = useState(false);
+  const [cash, setCash] = useState(0);
+  const [contractPlayerId, setContractPlayerId] = useState("");
+  const [contractWage, setContractWage] = useState("");
+  const [contractYears, setContractYears] = useState("2");
+  const [contractMessage, setContractMessage] = useState("");
+  const [contractBusy, setContractBusy] = useState(false);
   const [lastResult, setLastResult] = useState("Ainda não disputaste qualquer jogo.");
   const [fixtures, setFixtures] = useState<Fixture[]>([]);
   const [cupFixtures, setCupFixtures] = useState<CupFixture[]>([]);
