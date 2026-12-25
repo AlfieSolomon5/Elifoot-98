@@ -6,7 +6,7 @@ type Player = { id: string; name: string; position: string; rating: number; age:
 type TacticPlayer = { id: string; name: string; position: string; rating: number; shirtNumber: number | null; injuryUntil: string | null; suspensionMatches: number };
 type Club = {
   id: string; name: string; shortName: string; city: string | null; stadium: string | null;
-  budgetCents: string; country: string; countryCode: string; division: number; players: Player[];
+  budgetCents: string; country: string; countryCode: string; division: number; stadiumCapacity: number; ticketPriceCents: string; attendanceAverage: number; players: Player[];
 };
 type Fixture = { id: string; round: number; status: string; homeGoals: number | null; awayGoals: number | null; homeName: string; awayName: string; homeClubId: string; awayClubId: string };
 type MatchEvent = { minute:number; type:string; description:string; clubId:string };
@@ -24,7 +24,8 @@ type Auction = { id:string; playerId:string; playerName:string; position:string;
 type Transfer = { id:string; seasonLabel:string; feeCents:string; transferredAt:string; playerName:string; position:string; overall:number; fromClub:string; toClub:string };
 type FinanceTransaction = { id:string; round:number; type:string; amountCents:string; description:string; seasonName:string; playedAt:string };
 type FinanceData = { club:{name:string;balanceCents:string}; totals:{incomeCents:string;expenseCents:string}; transactions:FinanceTransaction[] };
-const sections = ["Visão geral", "Plantel", "Táticas", "Calendário", "Classificação", "Taça", "Finanças", "Contratos", "Mercado", "Leilões", "Histórico"];
+type StadiumData = { stadium:{clubId:string;clubName:string;capacity:number;ticketPriceCents:string;attendanceAverage:number;budgetCents:string} };
+const sections = ["Visão geral", "Plantel", "Táticas", "Calendário", "Classificação", "Taça", "Finanças", "Estádio", "Contratos", "Mercado", "Leilões", "Histórico"];
 const positionNames: Record<string, string> = { GK: "Guarda-redes", DF: "Defesa", MF: "Médio", FW: "Avançado" };
 const countries = [
   { code: "PT", name: "Portugal" }, { code: "ES", name: "Espanha" },
@@ -54,6 +55,10 @@ export default function Home() {
   const [cash, setCash] = useState(0);
   const [financeData, setFinanceData] = useState<FinanceData | null>(null);
   const [financeMessage, setFinanceMessage] = useState("");
+  const [stadiumData, setStadiumData] = useState<StadiumData | null>(null);
+  const [stadiumPrice, setStadiumPrice] = useState("5");
+  const [stadiumMessage, setStadiumMessage] = useState("");
+  const [stadiumBusy, setStadiumBusy] = useState(false);
   const [contractPlayerId, setContractPlayerId] = useState("");
   const [contractWage, setContractWage] = useState("");
   const [contractYears, setContractYears] = useState("2");
@@ -128,6 +133,45 @@ export default function Home() {
       .catch((error) => { if (active) setFinanceMessage(error instanceof Error ? error.message : "Erro nas finanças."); });
     return () => { active = false; };
   }, [section, selectedClub?.id, played]);
+
+  useEffect(() => {
+    if (section !== "Estádio" || !selectedClub?.id) return;
+    let active = true;
+    setStadiumMessage("");
+    fetch(`/api/stadium?clubId=${selectedClub.id}`)
+      .then(async (response) => {
+        const data = await response.json();
+        if (!response.ok) throw new Error(data.message || "Não foi possível carregar o estádio.");
+        return data as StadiumData;
+      })
+      .then((data) => {
+        if (!active) return;
+        setStadiumData(data);
+        setStadiumPrice((Number(data.stadium.ticketPriceCents) / 100).toFixed(2));
+      })
+      .catch((error) => { if (active) setStadiumMessage(error instanceof Error ? error.message : "Erro no estádio."); });
+    return () => { active = false; };
+  }, [section, selectedClub?.id]);
+
+  async function updateStadium(action: "ticket-price" | "expand") {
+    if (!selectedClub) return;
+    setStadiumBusy(true);
+    setStadiumMessage("");
+    try {
+      const body = action === "ticket-price"
+        ? { clubId: selectedClub.id, action, ticketPriceCents: Math.round(Number(stadiumPrice.replace(",", ".")) * 100) }
+        : { clubId: selectedClub.id, action };
+      const response = await fetch("/api/stadium", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) });
+      const data = await response.json();
+      if (!response.ok) throw new Error(data.message || "Não foi possível atualizar o estádio.");
+      setStadiumMessage(data.message);
+      const [stadiumResponse, clubsResponse] = await Promise.all([fetch(`/api/stadium?clubId=${selectedClub.id}`), fetch("/api/clubs")]);
+      if (stadiumResponse.ok) setStadiumData(await stadiumResponse.json());
+      if (clubsResponse.ok) { const clubs = await clubsResponse.json(); setClubData(clubs.clubs ?? []); }
+    } catch (error) {
+      setStadiumMessage(error instanceof Error ? error.message : "Erro ao atualizar o estádio.");
+    } finally { setStadiumBusy(false); }
+  }
 
   async function refreshLeague(clubId: string) {
     const response = await fetch(`/api/matches?clubId=${clubId}`);
@@ -501,6 +545,23 @@ export default function Home() {
                 {cupBusy ? "A DISPUTAR..." : cupData?.winner ? "TAÇA CONCLUÍDA" : "▶  DISPUTAR PRÓXIMA ELIMINATÓRIA"}
               </button>
               <p className="demo-warning">Todos os 32 clubes do país participam. Os jogos de cada ronda são simulados em simultâneo; em caso de empate, há prolongamento representado no resultado final.</p>
+            </div>}
+            {section === "Estádio" && <div className="inset table-inset">
+              <h2>ESTÁDIO DO CLUBE</h2>
+              {stadiumMessage && <div className="news-box"><p>{stadiumMessage}</p></div>}
+              <div className="finance-total">{(stadiumData?.stadium.capacity ?? selectedClub?.stadiumCapacity ?? 0).toLocaleString("pt-PT")} LUGARES</div>
+              <div className="summary-row"><span>Nome do estádio</span><b>{selectedClub?.stadium ?? "Estádio Municipal"}</b></div>
+              <div className="summary-row"><span>Capacidade</span><b>{(stadiumData?.stadium.capacity ?? selectedClub?.stadiumCapacity ?? 0).toLocaleString("pt-PT")} lugares</b></div>
+              <div className="summary-row"><span>Assistência média</span><b>{(stadiumData?.stadium.attendanceAverage ?? selectedClub?.attendanceAverage ?? 0).toLocaleString("pt-PT")} espectadores</b></div>
+              <div className="summary-row"><span>Preço atual do bilhete</span><b>{money(stadiumData?.stadium.ticketPriceCents ?? selectedClub?.ticketPriceCents ?? 0)}</b></div>
+              <div className="summary-row"><span>Orçamento disponível</span><b>{money(stadiumData?.stadium.budgetCents ?? selectedClub?.budgetCents ?? 0)}</b></div>
+              <h2>PREÇO DOS BILHETES</h2>
+              <div className="summary-row"><label htmlFor="stadium-price">NOVO PREÇO (€)</label><input id="stadium-price" type="number" min="1" max="100" step="0.5" value={stadiumPrice} onChange={(e) => setStadiumPrice(e.target.value)} /></div>
+              <button className="action-button" disabled={stadiumBusy} onClick={() => updateStadium("ticket-price")}>{stadiumBusy ? "A GUARDAR..." : "ATUALIZAR PREÇO"}</button>
+              <h2>EXPANSÃO DO ESTÁDIO</h2>
+              <p>Constrói mais 1 000 lugares por 25 000 €. O custo é retirado imediatamente do orçamento do clube.</p>
+              <button className="action-button" disabled={stadiumBusy || (stadiumData?.stadium.capacity ?? selectedClub?.stadiumCapacity ?? 0) >= 100000} onClick={() => updateStadium("expand")}>{stadiumBusy ? "A PROCESSAR..." : "EXPANDIR +1 000 LUGARES · 25 000 €"}</button>
+              <p className="demo-warning">A assistência varia em torno da média do estádio e nunca ultrapassa a capacidade. A bilheteira é calculada com o preço definido e registada no final de cada jogo em casa.</p>
             </div>}
             {section === "Finanças" && <div className="inset table-inset">
               <h2>TESOURARIA DO CLUBE</h2>
