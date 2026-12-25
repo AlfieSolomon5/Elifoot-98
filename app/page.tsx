@@ -2,7 +2,7 @@
 
 import { useEffect, useMemo, useState } from "react";
 
-type Player = { id: string; name: string; position: string; rating: number; age: number; shirtNumber?: number; injuryUntil?: string | null; suspensionMatches?: number; yellowCards?: number; redCards?: number };
+type Player = { id: string; name: string; position: string; rating: number; age: number; shirtNumber?: number; injuryUntil?: string | null; suspensionMatches?: number; yellowCards?: number; redCards?: number; wageCents?: string; contractUntil?: string | null };
 type TacticPlayer = { id: string; name: string; position: string; rating: number; shirtNumber: number | null; injuryUntil: string | null; suspensionMatches: number };
 type Club = {
   id: string; name: string; shortName: string; city: string | null; stadium: string | null;
@@ -22,7 +22,7 @@ type MarketPlayer = {
 type MarketOffer = { id:string; status:string; amountCents:string; playerName:string; sellingClub:string; buyingClub:string; offeredAt:string };
 type Auction = { id:string; playerId:string; playerName:string; position:string; overall:number; startingBidCents:string; currentBidCents:string; roundsRemaining:number; sellerClub:string; highestBidder:string|null };
 type Transfer = { id:string; seasonLabel:string; feeCents:string; transferredAt:string; playerName:string; position:string; overall:number; fromClub:string; toClub:string };
-const sections = ["Visão geral", "Plantel", "Táticas", "Calendário", "Classificação", "Taça", "Finanças", "Mercado", "Leilões", "Histórico"];
+const sections = ["Visão geral", "Plantel", "Táticas", "Calendário", "Classificação", "Taça", "Finanças", "Contratos", "Mercado", "Leilões", "Histórico"];
 const positionNames: Record<string, string> = { GK: "Guarda-redes", DF: "Defesa", MF: "Médio", FW: "Avançado" };
 const countries = [
   { code: "PT", name: "Portugal" }, { code: "ES", name: "Espanha" },
@@ -49,7 +49,7 @@ export default function Home() {
   const [marketBusy, setMarketBusy] = useState("");
   const [played, setPlayed] = useState(0);
   const [points, setPoints] = useState(0);
-  const [cash, setCash] = useState(0);
+  const [cash, setCash] = useState(0);\n  const [contractPlayerId, setContractPlayerId] = useState("");\n  const [contractWage, setContractWage] = useState("");\n  const [contractYears, setContractYears] = useState("2");\n  const [contractMessage, setContractMessage] = useState("");\n  const [contractBusy, setContractBusy] = useState(false);
   const [lastResult, setLastResult] = useState("Ainda não disputaste qualquer jogo.");
   const [fixtures, setFixtures] = useState<Fixture[]>([]);
   const [cupFixtures, setCupFixtures] = useState<CupFixture[]>([]);
@@ -311,6 +311,21 @@ export default function Home() {
     }
   }
 
+  async function renewContract() {
+    if (!selectedClub || !contractPlayerId) return;
+    const wageCents = Math.round(Number(contractWage.replace(",", ".")) * 100);
+    if (!Number.isSafeInteger(wageCents) || wageCents <= 0) { setContractMessage("Indica um salário válido em euros."); return; }
+    setContractBusy(true); setContractMessage("");
+    try {
+      const response = await fetch("/api/contracts", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ playerId: contractPlayerId, clubId: selectedClub.id, wageCents, years: Number(contractYears) }) });
+      const data = await response.json();
+      if (!response.ok) throw new Error(data.message || "Não foi possível renovar.");
+      setContractMessage(data.message);
+      const clubsResponse = await fetch("/api/clubs");
+      if (clubsResponse.ok) { const clubsData = await clubsResponse.json(); setClubData(clubsData.clubs ?? []); }
+    } catch (error) { setContractMessage(error instanceof Error ? error.message : "Erro ao renovar contrato."); }
+    finally { setContractBusy(false); }
+  }
   async function refreshTransfers() {
     if (!selectedClub) return;
     const response = await fetch(`/api/transfers?countryCode=${selectedClub.countryCode}`);
@@ -490,6 +505,25 @@ export default function Home() {
                   <td>{new Date(transfer.transferredAt).toLocaleDateString("pt-PT")}</td>
                 </tr>)}</tbody></table> : <p className="demo-warning">Ainda não existem transferências registadas nesta liga.</p>}
               <p className="demo-warning">Os clubes da IA podem comprar jogadores disponíveis e vender jogadores excedentários. A atividade é processada no avanço das jornadas.</p>
+            </div>}
+            {section === "Contratos" && <div className="inset table-inset">
+              <h2>CONTRATOS E SALÁRIOS DO PLANTEL</h2>
+              <p>Consulta a validade dos contratos e renova os jogadores que queres manter. A renovação atualiza o salário acordado e prolonga o contrato.</p>
+              {contractMessage && <div className="news-box"><b>INFORMAÇÃO</b><p>{contractMessage}</p></div>}
+              <table><thead><tr><th>JOGADOR</th><th>QUAL.</th><th>SALÁRIO</th><th>FIM DO CONTRATO</th><th>SITUAÇÃO</th></tr></thead>
+                <tbody>{players.map((player) => {
+                  const end = player.contractUntil ? new Date(player.contractUntil + "T00:00:00") : null;
+                  const days = end ? Math.ceil((end.getTime() - Date.now()) / 86400000) : null;
+                  const situation = !end ? "SEM DATA REGISTADA" : days! < 0 ? "TERMINADO" : days! < 365 ? "A TERMINAR" : "VÁLIDO";
+                  return <tr key={player.id}><td><b>{player.name}</b></td><td className="rating-cell">{player.rating}</td><td>{money(player.wageCents ?? 0)}</td><td>{end ? end.toLocaleDateString("pt-PT") : "—"}</td><td>{situation}</td></tr>;
+                })}</tbody>
+              </table>
+              <h2>RENOVAR CONTRATO</h2>
+              <div className="summary-row"><label htmlFor="contract-player">JOGADOR</label><select id="contract-player" value={contractPlayerId} onChange={(e) => { setContractPlayerId(e.target.value); const chosen = players.find((item) => item.id === e.target.value); setContractWage(chosen ? (Number(chosen.wageCents ?? 0) / 100).toFixed(2) : ""); }}><option value="">Selecionar jogador...</option>{players.map((player) => <option key={player.id} value={player.id}>{player.name}</option>)}</select></div>
+              <div className="summary-row"><label htmlFor="contract-wage">NOVO SALÁRIO (€)</label><input id="contract-wage" type="number" min="1" step="1" value={contractWage} onChange={(e) => setContractWage(e.target.value)} /></div>
+              <div className="summary-row"><label htmlFor="contract-years">DURAÇÃO</label><select id="contract-years" value={contractYears} onChange={(e) => setContractYears(e.target.value)}><option value="1">1 época</option><option value="2">2 épocas</option><option value="3">3 épocas</option><option value="4">4 épocas</option></select></div>
+              <button className="action-button" onClick={renewContract} disabled={contractBusy || !contractPlayerId}>{contractBusy ? "A RENOVAR..." : "RENOVAR CONTRATO"}</button>
+              <p className="demo-warning">Os salários ficam associados ao jogador. Não é debitado qualquer salário antecipadamente nem alterado o orçamento de transferências.</p>
             </div>}
             {section === "Mercado" && <div className="inset table-inset">
               <h2>MERCADO DE TRANSFERÊNCIAS — JOGADORES DISPONÍVEIS</h2>
