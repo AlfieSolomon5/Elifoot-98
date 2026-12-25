@@ -9,7 +9,7 @@ export async function GET(request: NextRequest) {
   if (!clubId) return NextResponse.json({ message: "Indica o clube." }, { status: 400 });
 
   try {
-    const [club, totals, entries] = await Promise.all([
+    const [club, totals, entries, investments] = await Promise.all([
       db.query(
         `SELECT id, name, budget_cents::text AS "balanceCents"
          FROM public.clubs WHERE id=$1`,
@@ -18,7 +18,8 @@ export async function GET(request: NextRequest) {
       db.query(
         `SELECT
            COALESCE(SUM(amount_cents) FILTER (WHERE entry_type='ticket_income'),0)::text AS "incomeCents",
-           COALESCE(SUM(amount_cents) FILTER (WHERE entry_type IN ('matchday_cost','travel_cost')),0)::text AS "expenseCents"
+           (COALESCE(SUM(amount_cents) FILTER (WHERE entry_type IN ('matchday_cost','travel_cost')),0)
+             + (SELECT COALESCE(SUM(amount_cents),0) FROM public.stadium_investments WHERE club_id=$1))::text AS "expenseCents"
          FROM public.club_finance_ledger WHERE club_id=$1`,
         [clubId]
       ),
@@ -34,13 +35,25 @@ export async function GET(request: NextRequest) {
          LIMIT 100`,
         [clubId]
       ),
+      db.query(
+        `SELECT id,NULL::integer AS "round",'stadium_upgrade'::text AS type,
+                amount_cents::text AS "amountCents",
+                'Expansão do estádio: +' || capacity_added || ' lugares' AS description,
+                'Investimento'::text AS "seasonName",created_at AS "playedAt"
+         FROM public.stadium_investments WHERE club_id=$1
+         ORDER BY created_at DESC LIMIT 20`,
+        [clubId]
+      ),
     ]);
     if (!club.rowCount) return NextResponse.json({ message: "Clube não encontrado." }, { status: 404 });
+    const transactions = [...entries.rows, ...investments.rows]
+      .sort((a,b) => new Date(b.playedAt).getTime() - new Date(a.playedAt).getTime())
+      .slice(0,100);
     return NextResponse.json({
       status: "ok",
       club: club.rows[0],
       totals: totals.rows[0],
-      transactions: entries.rows,
+      transactions,
     });
   } catch (error) {
     console.error("Finances API failed:", error);
