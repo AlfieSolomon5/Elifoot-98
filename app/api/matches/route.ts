@@ -179,13 +179,13 @@ async function finishLeagueSeason(client: PoolClient, club: { id:string; country
   return moves;
 }
 
-function poisson(lambda: number) {
+function poisson(lambda: number, random: () => number) {
   const limit = Math.exp(-lambda);
   let product = 1;
   let goals = 0;
   do {
     goals++;
-    product *= Math.random();
+    product *= random();
   } while (product > limit && goals < 8);
   return goals - 1;
 }
@@ -198,10 +198,11 @@ function clamp(value: number, min: number, max: number) {
 type MatchPlayer = { id:string; name:string; position:string; rating:number; yellow:number };
 type MatchTeam = { starters:MatchPlayer[]; bench:MatchPlayer[] };
 
-function randomInt(min:number,max:number){ return Math.floor(Math.random()*(max-min+1))+min; }
-function shuffled<T>(items:T[]){ return [...items].sort(()=>Math.random()-0.5); }
+function randomInt(random:()=>number,min:number,max:number){ return Math.floor(random()*(max-min+1))+min; }
+function shuffled<T>(items:T[],random:()=>number){const result=[...items];for(let i=result.length-1;i>0;i--){const j=Math.floor(random()*(i+1));[result[i],result[j]]=[result[j],result[i]];}return result;}
+function createMatchRandom(seed:string){let state=2166136261;for(let i=0;i<seed.length;i++){state^=seed.charCodeAt(i);state=Math.imul(state,16777619);}return ()=>{state+=0x6D2B79F5;let value=state;value=Math.imul(value^(value>>>15),value|1);value^=value+Math.imul(value^(value>>>7),value|61);return ((value^(value>>>14))>>>0)/4294967296;};}
 
-async function loadMatchTeam(client:PoolClient,clubId:string):Promise<MatchTeam>{
+async function loadMatchTeam(client:PoolClient,clubId:string,random:()=>number):Promise<MatchTeam>{
   const result=await client.query(
     `SELECT p.id,p.full_name AS name,p.position,p.overall AS rating,p.yellow_cards_season AS yellow
      FROM public.players p
@@ -215,7 +216,7 @@ async function loadMatchTeam(client:PoolClient,clubId:string):Promise<MatchTeam>
   const byId=new Map(available.map(p=>[p.id,p]));
   let starters=saved?.starting_player_ids?.map((id:string)=>byId.get(id)).filter(Boolean) as MatchPlayer[]|undefined;
   if(!starters || starters.length!==11){
-    const ranked=shuffled(available).sort((a,b)=>b.rating-a.rating);
+    const ranked=shuffled(available,random).sort((a,b)=>b.rating-a.rating);
     const chosen=[
       ...ranked.filter(p=>p.position==="GK").slice(0,1),
       ...ranked.filter(p=>p.position==="DF").slice(0,4),
@@ -232,10 +233,10 @@ async function loadMatchTeam(client:PoolClient,clubId:string):Promise<MatchTeam>
 }
 
 async function simulateMatchTimeline(
-  client:PoolClient, match:any, homeGoals:number, awayGoals:number
+  client:PoolClient, match:any, homeGoals:number, awayGoals:number, random:()=>number
 ){
-  const home=await loadMatchTeam(client,match.home_club_id);
-  const away=await loadMatchTeam(client,match.away_club_id);
+  const home=await loadMatchTeam(client,match.home_club_id,random);
+  const away=await loadMatchTeam(client,match.away_club_id,random);
   const teams=[
     {clubId:match.home_club_id,players:home,active:new Set(home.starters.map(p=>p.id)),used:new Set<string>(),subs:0,label:match.home_name},
     {clubId:match.away_club_id,players:away,active:new Set(away.starters.map(p=>p.id)),used:new Set<string>(),subs:0,label:match.away_name},
@@ -249,26 +250,26 @@ async function simulateMatchTimeline(
     const team=teams[teamIndex];
     const scorers=[...team.players.starters].filter(p=>p.position==="FW"||p.position==="MF");
     for(let i=0;i<goals;i++){
-      const scorer=scorers.length?scorers[randomInt(0,scorers.length-1)]:team.players.starters[randomInt(0,team.players.starters.length-1)];
-      add(randomInt(3,88),team.clubId,scorer.id,"goal",`GOLO! ${scorer.name} marca para ${team.label}.`,null,{scorer:scorer.name});
+      const scorer=scorers.length?scorers[randomInt(random,0,scorers.length-1)]:team.players.starters[randomInt(random,0,team.players.starters.length-1)];
+      add(randomInt(random,3,88),team.clubId,scorer.id,"goal",`GOLO! ${scorer.name} marca para ${team.label}.`,null,{scorer:scorer.name});
     }
-    const cardCount=randomInt(0,2);
+    const cardCount=randomInt(random,0,2);
     for(let i=0;i<cardCount;i++){
-      const player=team.players.starters[randomInt(0,team.players.starters.length-1)];
-      add(randomInt(12,88),team.clubId,player.id,"yellow_card",`Cartão amarelo para ${player.name}.`);
+      const player=team.players.starters[randomInt(random,0,team.players.starters.length-1)];
+      add(randomInt(random,12,88),team.clubId,player.id,"yellow_card",`Cartão amarelo para ${player.name}.`);
     }
-    if(Math.random()<0.035){
-      const player=team.players.starters[randomInt(0,team.players.starters.length-1)];
-      add(randomInt(30,87),team.clubId,player.id,"red_card",`Cartão vermelho! ${player.name} é expulso.`);
+    if(random()<0.035){
+      const player=team.players.starters[randomInt(random,0,team.players.starters.length-1)];
+      add(randomInt(random,30,87),team.clubId,player.id,"red_card",`Cartão vermelho! ${player.name} é expulso.`);
     }
-    if(Math.random()<0.075){
-      const player=team.players.starters[randomInt(0,team.players.starters.length-1)];
-      add(randomInt(18,84),team.clubId,player.id,"injury",`Lesão: ${player.name} não consegue continuar.`);
+    if(random()<0.075){
+      const player=team.players.starters[randomInt(random,0,team.players.starters.length-1)];
+      add(randomInt(random,18,84),team.clubId,player.id,"injury",`Lesão: ${player.name} não consegue continuar.`);
     }
-    if(team.players.bench.length && Math.random()<0.78){
-      const outgoing=team.players.starters[randomInt(0,team.players.starters.length-1)];
+    if(team.players.bench.length && random()<0.78){
+      const outgoing=team.players.starters[randomInt(random,0,team.players.starters.length-1)];
       const incoming=team.players.bench[0];
-      add(randomInt(55,82),team.clubId,outgoing.id,"substitution",`Substituição: sai ${outgoing.name}, entra ${incoming.name}.`,incoming.id,{outgoing:outgoing.name,incoming:incoming.name});
+      add(randomInt(random,55,82),team.clubId,outgoing.id,"substitution",`Substituição: sai ${outgoing.name}, entra ${incoming.name}.`,incoming.id,{outgoing:outgoing.name,incoming:incoming.name});
     }
   }
   add(45,match.home_club_id,null,"half_time","INTERVALO.");
@@ -285,7 +286,7 @@ async function simulateMatchTimeline(
     if(event.type==="injury" && event.playerId){
       await client.query(
         `UPDATE public.players SET injury_until=CURRENT_DATE+($2*INTERVAL '1 day'),updated_at=now() WHERE id=$1`,
-        [event.playerId,randomInt(7,41)]);
+        [event.playerId,randomInt(random,7,41)]);
       const outgoing=team.players.starters.find(p=>p.id===event.playerId);
       const incoming=team.players.bench.find(p=>!team.used.has(p.id));
       if(outgoing && incoming && team.subs<5 && team.active.has(outgoing.id)){
@@ -335,7 +336,7 @@ async function simulateMatchTimeline(
 
 async function recordMatchFinances(
   client: PoolClient,
-  match: { id: string; season_id: string; round_no: number; home_club_id: string; away_club_id: string }
+  match: { id: string; season_id: string; round_no: number; home_club_id: string; away_club_id: string }, random:()=>number
 ) {
   const [clubs, stadiumResult] = await Promise.all([
     client.query(`SELECT id FROM public.clubs WHERE id = ANY($1::uuid[])`, [[match.home_club_id, match.away_club_id]]),
@@ -347,7 +348,7 @@ async function recordMatchFinances(
 
   const capacity = Number(stadium.capacity);
   const average = Math.min(capacity, Math.max(0, Number(stadium.attendance_average)));
-  const demandFactor = 0.9 + Math.random() * 0.2;
+  const demandFactor = 0.9 + random() * 0.2;
   const attendance = Math.min(capacity, Math.max(0, Math.round(average * demandFactor)));
   const gateIncome = attendance * Number(stadium.ticket_price_cents);
   const homeOperatingCost = Math.round(gateIncome * 0.15);
@@ -551,13 +552,14 @@ export async function POST(request: NextRequest) {
         (team.formation === "5-3-2" ? 0.18 : team.formation === "3-5-2" ? 0.05 : 0);
       const homeXg = clamp(1.25 + (home.attack - away.defence) * 0.035 + 0.22 + attackBonus(home) - defenceBonus(away), 0.25, 3.4);
       const awayXg = clamp(1.05 + (away.attack - home.defence) * 0.035 + attackBonus(away) - defenceBonus(home), 0.2, 3.1);
-      const homeGoals = poisson(homeXg);
-      const awayGoals = poisson(awayXg);
+      const random = createMatchRandom(match.id);
+      const homeGoals = poisson(homeXg, random);
+      const awayGoals = poisson(awayXg, random);
       const previouslySuspended = await client.query(
         `SELECT id FROM public.players WHERE club_id = ANY($1::uuid[]) AND suspension_matches > 0`,
         [[match.home_club_id, match.away_club_id]]
       );
-      const timeline = await simulateMatchTimeline(client, match, homeGoals, awayGoals);
+      const timeline = await simulateMatchTimeline(client, match, homeGoals, awayGoals, random);
       await client.query(
         `UPDATE public.matches
          SET home_goals = $2, away_goals = $3, status = 'played', played_at = now()
@@ -573,7 +575,7 @@ export async function POST(request: NextRequest) {
       }
       await updateStanding(match.home_club_id, homeGoals, awayGoals);
       await updateStanding(match.away_club_id, awayGoals, homeGoals);
-      await recordMatchFinances(client, match);
+      await recordMatchFinances(client, match, random);
 
       if (match.id === selectedMatch.id) {
         userMatch = {
