@@ -17,6 +17,9 @@ export async function GET() {
          c.country_code AS "countryCode",
          c.division,
          c.budget_cents::text AS "budgetCents",
+         st.capacity AS "stadiumCapacity",
+         st.ticket_price_cents::text AS "ticketPriceCents",
+         st.attendance_average AS "attendanceAverage",
          COALESCE(
            json_agg(
              json_build_object(
@@ -38,6 +41,7 @@ export async function GET() {
          ) AS players
        FROM public.clubs c
        LEFT JOIN public.players p ON p.club_id = c.id
+       LEFT JOIN public.stadiums st ON st.club_id = c.id
        GROUP BY c.id
        ORDER BY c.name`
     );
