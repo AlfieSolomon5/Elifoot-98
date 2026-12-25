@@ -463,15 +463,15 @@ export async function GET(request: NextRequest) {
          JOIN public.clubs a ON a.id=m.away_club_id
          JOIN public.seasons cs ON cs.id=m.season_id
          JOIN public.competitions cp ON cp.id=cs.competition_id
-         WHERE cp.country=$3 AND cp.competition_type='cup'
+         WHERE cp.country=$2 AND cp.competition_type='cup'
            AND cs.id=(
              SELECT s.id FROM public.seasons s
              WHERE s.competition_id=cp.id
              ORDER BY s.start_date DESC NULLS LAST,s.created_at DESC LIMIT 1
            )
-           AND (m.home_club_id=$2 OR m.away_club_id=$2)
+           AND (m.home_club_id=$1 OR m.away_club_id=$1)
          ORDER BY m.round_no,m.created_at`,
-        [seasonId, clubId, club.country]
+        [clubId, club.country]
       ),
     ]);
     await client.query("COMMIT");
