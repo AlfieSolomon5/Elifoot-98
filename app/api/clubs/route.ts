@@ -25,6 +25,8 @@ export async function GET() {
                'position', p.position,
                'shirtNumber', p.shirt_number,
                'rating', p.overall,
+               'wageCents', p.wage_cents::text,
+               'contractUntil', p.contract_until,
                'age', EXTRACT(YEAR FROM AGE(DATE '1998-07-01', p.birth_date))::int,
                'injuryUntil', p.injury_until,
                'suspensionMatches', p.suspension_matches,
