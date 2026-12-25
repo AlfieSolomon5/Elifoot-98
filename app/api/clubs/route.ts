@@ -42,7 +42,7 @@ export async function GET() {
        FROM public.clubs c
        LEFT JOIN public.players p ON p.club_id = c.id
        LEFT JOIN public.stadiums st ON st.club_id = c.id
-       GROUP BY c.id
+       GROUP BY c.id, st.capacity, st.ticket_price_cents, st.attendance_average
        ORDER BY c.name`
     );
 
