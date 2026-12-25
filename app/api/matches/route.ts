@@ -333,6 +333,60 @@ async function simulateMatchTimeline(
   return timeline.sort((a,b)=>a.minute-b.minute);
 }
 
+async function recordMatchFinances(
+  client: PoolClient,
+  match: { id: string; season_id: string; round_no: number; home_club_id: string; away_club_id: string }
+) {
+  const clubs = await client.query(
+    `SELECT id, division FROM public.clubs WHERE id = ANY($1::uuid[])`,
+    [[match.home_club_id, match.away_club_id]]
+  );
+  const homeClub = clubs.rows.find((club) => club.id === match.home_club_id);
+  const awayClub = clubs.rows.find((club) => club.id === match.away_club_id);
+  if (!homeClub || !awayClub) throw new Error("Não foi possível calcular as finanças do jogo.");
+
+  const capacities: Record<number, number> = { 1: 25000, 2: 14000, 3: 8500, 4: 5000 };
+  const ticketPrices: Record<number, number> = { 1: 1800, 2: 1200, 3: 800, 4: 500 };
+  const attendance = Math.round((capacities[homeClub.division] ?? 5000) * 0.55);
+  const gateIncome = attendance * (ticketPrices[homeClub.division] ?? 500);
+  const homeOperatingCost = Math.round(gateIncome * 0.15);
+  const awayTravelCost = 25000;
+
+  await client.query(
+    `WITH inserted AS (
+       INSERT INTO public.club_finance_ledger
+         (club_id, season_id, match_id, round_no, entry_type, amount_cents, description)
+       VALUES ($1,$2,$3,$4,'ticket_income',$5,$6)
+       ON CONFLICT (club_id,match_id,entry_type) DO NOTHING
+       RETURNING amount_cents
+     )
+     UPDATE public.clubs c SET budget_cents=c.budget_cents+inserted.amount_cents,updated_at=now()
+     FROM inserted WHERE c.id=$1`,
+    [match.home_club_id, match.season_id, match.id, match.round_no, gateIncome,
+      `Bilheteira: ${attendance.toLocaleString("pt-PT")} espectadores`]
+  );
+
+  const charge = async (clubId: string, type: "matchday_cost" | "travel_cost", requested: number, description: string) => {
+    await client.query(
+      `WITH available AS (
+         SELECT budget_cents FROM public.clubs WHERE id=$1 FOR UPDATE
+       ), inserted AS (
+         INSERT INTO public.club_finance_ledger
+           (club_id,season_id,match_id,round_no,entry_type,amount_cents,description)
+         SELECT $1,$2,$3,$4,$5,LEAST(available.budget_cents,$6),$7
+         FROM available WHERE available.budget_cents>0
+         ON CONFLICT (club_id,match_id,entry_type) DO NOTHING
+         RETURNING amount_cents
+       )
+       UPDATE public.clubs c SET budget_cents=GREATEST(0,c.budget_cents-inserted.amount_cents),updated_at=now()
+       FROM inserted WHERE c.id=$1`,
+      [clubId, match.season_id, match.id, match.round_no, type, requested, description]
+    );
+  };
+  await charge(match.home_club_id, "matchday_cost", homeOperatingCost, "Despesas de organização do jogo em casa");
+  await charge(match.away_club_id, "travel_cost", awayTravelCost, "Deslocação para jogo fora");
+}
+
 async function teamStrength(client: PoolClient, clubId: string) {
   const result = await client.query(
     `SELECT
@@ -512,6 +566,7 @@ export async function POST(request: NextRequest) {
       }
       await updateStanding(match.home_club_id, homeGoals, awayGoals);
       await updateStanding(match.away_club_id, awayGoals, homeGoals);
+      await recordMatchFinances(client, match);
 
       if (match.id === selectedMatch.id) {
         userMatch = {
