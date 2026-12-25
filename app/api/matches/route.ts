@@ -337,20 +337,27 @@ async function recordMatchFinances(
   client: PoolClient,
   match: { id: string; season_id: string; round_no: number; home_club_id: string; away_club_id: string }
 ) {
-  const clubs = await client.query(
-    `SELECT id, division FROM public.clubs WHERE id = ANY($1::uuid[])`,
-    [[match.home_club_id, match.away_club_id]]
-  );
-  const homeClub = clubs.rows.find((club) => club.id === match.home_club_id);
-  const awayClub = clubs.rows.find((club) => club.id === match.away_club_id);
-  if (!homeClub || !awayClub) throw new Error("Não foi possível calcular as finanças do jogo.");
+  const [clubs, stadiumResult] = await Promise.all([
+    client.query(`SELECT id FROM public.clubs WHERE id = ANY($1::uuid[])`, [[match.home_club_id, match.away_club_id]]),
+    client.query(`SELECT capacity,ticket_price_cents,attendance_average FROM public.stadiums WHERE club_id=$1 FOR UPDATE`, [match.home_club_id])
+  ]);
+  if (clubs.rowCount !== 2) throw new Error("Não foi possível calcular as finanças do jogo.");
+  const stadium = stadiumResult.rows[0];
+  if (!stadium) throw new Error("Estádio do clube da casa não encontrado.");
 
-  const capacities: Record<number, number> = { 1: 25000, 2: 14000, 3: 8500, 4: 5000 };
-  const ticketPrices: Record<number, number> = { 1: 1800, 2: 1200, 3: 800, 4: 500 };
-  const attendance = Math.round((capacities[homeClub.division] ?? 5000) * 0.55);
-  const gateIncome = attendance * (ticketPrices[homeClub.division] ?? 500);
+  const capacity = Number(stadium.capacity);
+  const average = Math.min(capacity, Math.max(0, Number(stadium.attendance_average)));
+  const demandFactor = 0.9 + Math.random() * 0.2;
+  const attendance = Math.min(capacity, Math.max(0, Math.round(average * demandFactor)));
+  const gateIncome = attendance * Number(stadium.ticket_price_cents);
   const homeOperatingCost = Math.round(gateIncome * 0.15);
   const awayTravelCost = 25000;
+
+  await client.query(`UPDATE public.matches SET attendance=$2 WHERE id=$1`, [match.id, attendance]);
+  await client.query(
+    `UPDATE public.stadiums SET attendance_average=LEAST(capacity,ROUND(attendance_average*0.8+$2*0.2)::integer),updated_at=now() WHERE club_id=$1`,
+    [match.home_club_id, attendance]
+  );
 
   await client.query(
     `WITH inserted AS (
@@ -363,7 +370,7 @@ async function recordMatchFinances(
      UPDATE public.clubs c SET budget_cents=c.budget_cents+inserted.amount_cents,updated_at=now()
      FROM inserted WHERE c.id=$1`,
     [match.home_club_id, match.season_id, match.id, match.round_no, gateIncome,
-      `Bilheteira: ${attendance.toLocaleString("pt-PT")} espectadores`]
+      `Bilheteira: ${attendance.toLocaleString("pt-PT")} / ${capacity.toLocaleString("pt-PT")} espectadores`]
   );
 
   const charge = async (clubId: string, type: "matchday_cost" | "travel_cost", requested: number, description: string) => {
