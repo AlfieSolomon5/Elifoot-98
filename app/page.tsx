@@ -483,7 +483,16 @@ export default function Home() {
               </button>
               <p className="demo-warning">Todos os 32 clubes do país participam. Os jogos de cada ronda são simulados em simultâneo; em caso de empate, há prolongamento representado no resultado final.</p>
             </div>}
-            {section === "Finanças" && <div className="inset"><h2>TESOURARIA DO CLUBE</h2><div className="finance-total">{(cash / 1000000).toFixed(2)} M€</div><div className="summary-row"><span>Saldo disponível</span><b>{cash.toLocaleString("pt-PT")} €</b></div><div className="summary-row"><span>Orçamento para transferências</span><b>{money(selectedClub?.budgetCents ?? 0)}</b></div></div>}
+            {section === "Finanças" && <div className="inset">
+              <h2>TESOURARIA DO CLUBE</h2>
+              <div className="finance-total">{(cash / 1000000).toFixed(2)} M€</div>
+              <div className="summary-row"><span>Saldo disponível</span><b>{cash.toLocaleString("pt-PT")} €</b></div>
+              <div className="summary-row"><span>Orçamento para transferências</span><b>{money(selectedClub?.budgetCents ?? 0)}</b></div>
+              <h2>MASSA SALARIAL</h2>
+              <div className="summary-row"><span>Soma dos salários registados</span><b>{money(players.reduce((total, player) => total + Number(player.wageCents ?? 0), 0))}</b></div>
+              <div className="summary-row"><span>Jogadores com contrato a terminar nesta época</span><b>{players.filter((player) => player.contractUntil && new Date(player.contractUntil + "T00:00:00") <= new Date("1999-06-30T23:59:59")).length}</b></div>
+              <p className="demo-warning">A soma corresponde aos valores salariais guardados no plantel. Não representa um custo semanal ou mensal, pois a periodicidade não está definida nos dados atuais.</p>
+            </div>}
             {section === "Leilões" && <div className="inset table-inset">
               <h2>MERCADO DE LEILÕES — JOGADORES EM DISPUTA</h2>
               <p>Os leilões avançam com cada jornada. Os clubes da inteligência artificial também licitam; o valor só é debitado no fim, se venceres.</p>
@@ -523,7 +532,11 @@ export default function Home() {
                   const end = player.contractUntil ? new Date(player.contractUntil + "T00:00:00") : null;
                   const gameDate = new Date("1998-08-01T00:00:00");
                   const days = end ? Math.ceil((end.getTime() - gameDate.getTime()) / 86400000) : null;
-                  const situation = !end ? "SEM DATA REGISTADA" : days! < 0 ? "TERMINADO" : days! < 365 ? "A TERMINAR" : "VÁLIDO";
+                                    const positionWages = players.filter((item) => item.position === player.position).map((item) => Number(item.wageCents ?? 0));
+                  const averagePositionWage = positionWages.length ? positionWages.reduce((sum, wage) => sum + wage, 0) / positionWages.length : 0;
+                  const endingThisSeason = !!end && end <= new Date("1999-06-30T23:59:59");
+                  const belowPositionAverage = averagePositionWage > 0 && Number(player.wageCents ?? 0) < averagePositionWage;
+                  const situation = !end ? "SEM DATA REGISTADA" : days! < 0 ? "TERMINADO" : endingThisSeason && belowPositionAverage ? "INSATISFEITO · RENOVAÇÃO" : endingThisSeason ? "A TERMINAR" : "VÁLIDO";
                   return <tr key={player.id}><td><b>{player.name}</b></td><td className="rating-cell">{player.rating}</td><td>{money(player.wageCents ?? 0)}</td><td>{end ? end.toLocaleDateString("pt-PT") : "—"}</td><td>{situation}</td></tr>;
                 })}</tbody>
               </table>
