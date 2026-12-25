@@ -222,6 +222,9 @@ export default function Home() {
         await fetch("/api/auctions", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ action: "advance", countryCode: selectedClub.countryCode, clubId: selectedClub.id }) });
         const aiMarketResponse = await fetch("/api/transfers", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ action: "advance-ai", countryCode: selectedClub.countryCode, clubId: selectedClub.id }) });
         const aiMarketData = await aiMarketResponse.json();
+        const aiContractsResponse = await fetch("/api/contracts/advance-ai", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ countryCode: selectedClub.countryCode, clubId: selectedClub.id }) });
+        const aiContractsData = await aiContractsResponse.json();
+        if (aiContractsData.renewed) setContractMessage(aiContractsData.message);
         if (aiMarketData.transferred) setTransferMessage(aiMarketData.message);
         if (section === "Histórico") await refreshTransfers();
         const clubsResponse = await fetch("/api/clubs");
@@ -518,7 +521,8 @@ export default function Home() {
               <table><thead><tr><th>JOGADOR</th><th>QUAL.</th><th>SALÁRIO</th><th>FIM DO CONTRATO</th><th>SITUAÇÃO</th></tr></thead>
                 <tbody>{players.map((player) => {
                   const end = player.contractUntil ? new Date(player.contractUntil + "T00:00:00") : null;
-                  const days = end ? Math.ceil((end.getTime() - Date.now()) / 86400000) : null;
+                  const gameDate = new Date("1998-08-01T00:00:00");
+                  const days = end ? Math.ceil((end.getTime() - gameDate.getTime()) / 86400000) : null;
                   const situation = !end ? "SEM DATA REGISTADA" : days! < 0 ? "TERMINADO" : days! < 365 ? "A TERMINAR" : "VÁLIDO";
                   return <tr key={player.id}><td><b>{player.name}</b></td><td className="rating-cell">{player.rating}</td><td>{money(player.wageCents ?? 0)}</td><td>{end ? end.toLocaleDateString("pt-PT") : "—"}</td><td>{situation}</td></tr>;
                 })}</tbody>
