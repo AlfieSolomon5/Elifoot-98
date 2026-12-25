@@ -22,6 +22,8 @@ type MarketPlayer = {
 type MarketOffer = { id:string; status:string; amountCents:string; playerName:string; sellingClub:string; buyingClub:string; offeredAt:string };
 type Auction = { id:string; playerId:string; playerName:string; position:string; overall:number; startingBidCents:string; currentBidCents:string; roundsRemaining:number; sellerClub:string; highestBidder:string|null };
 type Transfer = { id:string; seasonLabel:string; feeCents:string; transferredAt:string; playerName:string; position:string; overall:number; fromClub:string; toClub:string };
+type FinanceTransaction = { id:string; round:number; type:string; amountCents:string; description:string; seasonName:string; playedAt:string };
+type FinanceData = { club:{name:string;balanceCents:string}; totals:{incomeCents:string;expenseCents:string}; transactions:FinanceTransaction[] };
 const sections = ["Visão geral", "Plantel", "Táticas", "Calendário", "Classificação", "Taça", "Finanças", "Contratos", "Mercado", "Leilões", "Histórico"];
 const positionNames: Record<string, string> = { GK: "Guarda-redes", DF: "Defesa", MF: "Médio", FW: "Avançado" };
 const countries = [
@@ -50,6 +52,8 @@ export default function Home() {
   const [played, setPlayed] = useState(0);
   const [points, setPoints] = useState(0);
   const [cash, setCash] = useState(0);
+  const [financeData, setFinanceData] = useState<FinanceData | null>(null);
+  const [financeMessage, setFinanceMessage] = useState("");
   const [contractPlayerId, setContractPlayerId] = useState("");
   const [contractWage, setContractWage] = useState("");
   const [contractYears, setContractYears] = useState("2");
@@ -109,6 +113,21 @@ export default function Home() {
   useEffect(() => {
     if (selectedClub) setCash(Number(selectedClub.budgetCents) / 100);
   }, [selectedClub?.id, selectedClub?.budgetCents]);
+
+  useEffect(() => {
+    if (section !== "Finanças" || !selectedClub?.id) return;
+    let active = true;
+    setFinanceMessage("");
+    fetch(`/api/finances?clubId=${selectedClub.id}`)
+      .then(async (response) => {
+        const data = await response.json();
+        if (!response.ok) throw new Error(data.message || "Não foi possível carregar as finanças.");
+        return data as FinanceData;
+      })
+      .then((data) => { if (active) setFinanceData(data); })
+      .catch((error) => { if (active) setFinanceMessage(error instanceof Error ? error.message : "Erro nas finanças."); });
+    return () => { active = false; };
+  }, [section, selectedClub?.id, played]);
 
   async function refreshLeague(clubId: string) {
     const response = await fetch(`/api/matches?clubId=${clubId}`);
@@ -483,15 +502,22 @@ export default function Home() {
               </button>
               <p className="demo-warning">Todos os 32 clubes do país participam. Os jogos de cada ronda são simulados em simultâneo; em caso de empate, há prolongamento representado no resultado final.</p>
             </div>}
-            {section === "Finanças" && <div className="inset">
+            {section === "Finanças" && <div className="inset table-inset">
               <h2>TESOURARIA DO CLUBE</h2>
-              <div className="finance-total">{(cash / 1000000).toFixed(2)} M€</div>
-              <div className="summary-row"><span>Saldo disponível</span><b>{cash.toLocaleString("pt-PT")} €</b></div>
+              <div className="finance-total">{money(financeData?.club.balanceCents ?? selectedClub?.budgetCents ?? 0)}</div>
+              {financeMessage && <div className="news-box"><p>{financeMessage}</p></div>}
+              <div className="summary-row"><span>Saldo disponível</span><b>{money(financeData?.club.balanceCents ?? selectedClub?.budgetCents ?? 0)}</b></div>
+              <div className="summary-row"><span>Receitas de bilheteira</span><b>{money(financeData?.totals.incomeCents ?? 0)}</b></div>
+              <div className="summary-row"><span>Despesas de jornada e deslocações</span><b>{money(financeData?.totals.expenseCents ?? 0)}</b></div>
               <div className="summary-row"><span>Orçamento para transferências</span><b>{money(selectedClub?.budgetCents ?? 0)}</b></div>
               <h2>MASSA SALARIAL</h2>
               <div className="summary-row"><span>Soma dos salários registados</span><b>{money(players.reduce((total, player) => total + Number(player.wageCents ?? 0), 0))}</b></div>
               <div className="summary-row"><span>Jogadores com contrato a terminar nesta época</span><b>{players.filter((player) => player.contractUntil && new Date(player.contractUntil + "T00:00:00") <= new Date("1999-06-30T23:59:59")).length}</b></div>
-              <p className="demo-warning">A soma corresponde aos valores salariais guardados no plantel. Não representa um custo semanal ou mensal, pois a periodicidade não está definida nos dados atuais.</p>
+              <p className="demo-warning">A bilheteira é calculada por divisão, com assistência e preço médio estimados. As despesas de organização e deslocação são lançadas uma única vez por jogo. Os salários continuam sem débito até definirmos a sua periodicidade.</p>
+              <h2>ÚLTIMOS MOVIMENTOS</h2>
+              {financeData?.transactions.length ? <table><thead><tr><th>ÉPOCA</th><th>JORN.</th><th>MOVIMENTO</th><th>VALOR</th></tr></thead><tbody>
+                {financeData.transactions.map((entry) => <tr key={entry.id}><td>{entry.seasonName}</td><td>{entry.round}</td><td>{entry.description}</td><td>{entry.type === "ticket_income" ? "+" : "−"}{money(entry.amountCents)}</td></tr>)}
+              </tbody></table> : <p className="demo-warning">Ainda não existem movimentos financeiros de jogos neste clube.</p>}
             </div>}
             {section === "Leilões" && <div className="inset table-inset">
               <h2>MERCADO DE LEILÕES — JOGADORES EM DISPUTA</h2>
