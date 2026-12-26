@@ -333,6 +333,56 @@ async function simulateMatchTimeline(
   return timeline.sort((a,b)=>a.minute-b.minute);
 }
 
+async function processLoanRepayment(client: PoolClient, clubId: string, seasonId: string, roundNo: number) {
+  const loans = await client.query(
+    `SELECT id,outstanding_cents,installment_cents
+     FROM public.club_loans
+     WHERE club_id=$1 AND status IN ('active','overdue')
+     ORDER BY created_at FOR UPDATE`,
+    [clubId]
+  );
+  for (const loan of loans.rows) {
+    const dueAlready = await client.query(
+      `SELECT id FROM public.club_loan_transactions
+       WHERE loan_id=$1 AND season_id=$2 AND round_no=$3
+         AND transaction_type IN ('repayment','missed') LIMIT 1`,
+      [loan.id,seasonId,roundNo]
+    );
+    if (dueAlready.rowCount) continue;
+    const due = Math.min(Number(loan.installment_cents),Number(loan.outstanding_cents));
+    const club = await client.query("SELECT budget_cents FROM public.clubs WHERE id=$1 FOR UPDATE",[clubId]);
+    const balance = Number(club.rows[0]?.budget_cents ?? 0);
+    if (balance >= due) {
+      const remaining = Math.max(0,Number(loan.outstanding_cents)-due);
+      await client.query("UPDATE public.clubs SET budget_cents=budget_cents-$2,updated_at=now() WHERE id=$1",[clubId,due]);
+      await client.query(
+        `UPDATE public.club_loans
+         SET outstanding_cents=$2,installments_paid=installments_paid+1,
+             status=CASE WHEN $2=0 THEN 'paid' ELSE 'active' END,updated_at=now()
+         WHERE id=$1`,
+        [loan.id,remaining]
+      );
+      await client.query(
+        `INSERT INTO public.club_loan_transactions
+          (loan_id,club_id,season_id,round_no,transaction_type,amount_cents,description)
+         VALUES($1,$2,$3,$4,'repayment',$5,$6)`,
+        [loan.id,clubId,seasonId,roundNo,due,"Prestação bancária paga automaticamente."]
+      );
+    } else {
+      await client.query(
+        "UPDATE public.club_loans SET missed_installments=missed_installments+1,status='overdue',updated_at=now() WHERE id=$1",
+        [loan.id]
+      );
+      await client.query(
+        `INSERT INTO public.club_loan_transactions
+          (loan_id,club_id,season_id,round_no,transaction_type,amount_cents,description)
+         VALUES($1,$2,$3,$4,'missed',$5,$6)`,
+        [loan.id,clubId,seasonId,roundNo,due,"Prestação em atraso: saldo insuficiente. Não foi debitado qualquer valor."]
+      );
+    }
+  }
+}
+
 async function recordMatchFinances(
   client: PoolClient,
   match: { id: string; season_id: string; round_no: number; home_club_id: string; away_club_id: string }
@@ -574,6 +624,8 @@ export async function POST(request: NextRequest) {
       await updateStanding(match.home_club_id, homeGoals, awayGoals);
       await updateStanding(match.away_club_id, awayGoals, homeGoals);
       await recordMatchFinances(client, match);
+      await processLoanRepayment(client, match.home_club_id, seasonId, match.round_no);
+      await processLoanRepayment(client, match.away_club_id, seasonId, match.round_no);
 
       if (match.id === selectedMatch.id) {
         userMatch = {
