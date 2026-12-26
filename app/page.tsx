@@ -23,7 +23,9 @@ type MarketOffer = { id:string; status:string; amountCents:string; playerName:st
 type Auction = { id:string; playerId:string; playerName:string; position:string; overall:number; startingBidCents:string; currentBidCents:string; roundsRemaining:number; sellerClub:string; highestBidder:string|null };
 type Transfer = { id:string; seasonLabel:string; feeCents:string; transferredAt:string; playerName:string; position:string; overall:number; fromClub:string; toClub:string };
 type FinanceTransaction = { id:string; round:number; type:string; amountCents:string; description:string; seasonName:string; playedAt:string };
-type FinanceData = { club:{name:string;balanceCents:string}; totals:{incomeCents:string;expenseCents:string}; transactions:FinanceTransaction[] };
+type ClubLoan = { id:string; principalCents:string; outstandingCents:string; totalInterestCents:string; installmentCents:string; installmentsTotal:number; installmentsPaid:number; missedInstallments:number; interestRateBps:number; status:string; createdAt:string };
+type LoanTransaction = { id:string; type:string; amountCents:string; description:string; round:number|null; seasonName:string|null; createdAt:string };
+type FinanceData = { club:{name:string;balanceCents:string}; totals:{incomeCents:string;expenseCents:string;debtCents:string}; loans:ClubLoan[]; loanTransactions:LoanTransaction[]; transactions:FinanceTransaction[] };
 type StadiumData = { stadium:{clubId:string;clubName:string;capacity:number;ticketPriceCents:string;attendanceAverage:number;budgetCents:string} };
 const sections = ["Visão geral", "Plantel", "Táticas", "Calendário", "Classificação", "Taça", "Finanças", "Estádio", "Contratos", "Mercado", "Leilões", "Histórico"];
 const positionNames: Record<string, string> = { GK: "Guarda-redes", DF: "Defesa", MF: "Médio", FW: "Avançado" };
@@ -55,6 +57,9 @@ export default function Home() {
   const [cash, setCash] = useState(0);
   const [financeData, setFinanceData] = useState<FinanceData | null>(null);
   const [financeMessage, setFinanceMessage] = useState("");
+  const [loanAmount, setLoanAmount] = useState("10000");
+  const [loanInstallments, setLoanInstallments] = useState("8");
+  const [loanBusy, setLoanBusy] = useState(false);
   const [stadiumData, setStadiumData] = useState<StadiumData | null>(null);
   const [stadiumPrice, setStadiumPrice] = useState("5");
   const [stadiumMessage, setStadiumMessage] = useState("");
@@ -152,6 +157,35 @@ export default function Home() {
       .catch((error) => { if (active) setStadiumMessage(error instanceof Error ? error.message : "Erro no estádio."); });
     return () => { active = false; };
   }, [section, selectedClub?.id]);
+
+  async function requestLoan() {
+    if (!selectedClub || loanBusy) return;
+    const amountCents = Math.round(Number(loanAmount.replace(",", ".")) * 100);
+    setLoanBusy(true);
+    setFinanceMessage("");
+    try {
+      const response = await fetch("/api/loans", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ clubId: selectedClub.id, amountCents, installments: Number(loanInstallments) }),
+      });
+      const data = await response.json();
+      if (!response.ok) throw new Error(data.message || "Não foi possível pedir o empréstimo.");
+      setFinanceMessage(data.message);
+      const [financeResponse, clubsResponse] = await Promise.all([
+        fetch(`/api/finances?clubId=${selectedClub.id}`), fetch("/api/clubs")
+      ]);
+      if (financeResponse.ok) setFinanceData(await financeResponse.json());
+      if (clubsResponse.ok) {
+        const clubs = await clubsResponse.json();
+        setClubData(clubs.clubs ?? []);
+      }
+    } catch (error) {
+      setFinanceMessage(error instanceof Error ? error.message : "Erro ao pedir empréstimo.");
+    } finally {
+      setLoanBusy(false);
+    }
+  }
 
   async function updateStadium(action: "ticket-price" | "expand") {
     if (!selectedClub) return;
@@ -575,6 +609,28 @@ export default function Home() {
               <div className="summary-row"><span>Soma dos salários registados</span><b>{money(players.reduce((total, player) => total + Number(player.wageCents ?? 0), 0))}</b></div>
               <div className="summary-row"><span>Jogadores com contrato a terminar nesta época</span><b>{players.filter((player) => player.contractUntil && new Date(player.contractUntil + "T00:00:00") <= new Date("1999-06-30T23:59:59")).length}</b></div>
               <p className="demo-warning">A bilheteira é calculada por divisão, com assistência e preço médio estimados. As despesas de organização e deslocação são lançadas uma única vez por jogo. Os salários continuam sem débito até definirmos a sua periodicidade.</p>
+              <h2>EMPRÉSTIMOS BANCÁRIOS</h2>
+              <div className="summary-row"><span>Dívida total por liquidar</span><b>{money(financeData?.totals.debtCents ?? 0)}</b></div>
+              {financeData?.loans.filter((loan) => loan.status !== "paid").map((loan) => (
+                <div className="loan-summary" key={loan.id}>
+                  <div className="summary-row"><span>Capital recebido</span><b>{money(loan.principalCents)}</b></div>
+                  <div className="summary-row"><span>Em dívida</span><b>{money(loan.outstandingCents)}</b></div>
+                  <div className="summary-row"><span>Juros totais (8%)</span><b>{money(loan.totalInterestCents)}</b></div>
+                  <div className="summary-row"><span>Prestação</span><b>{money(loan.installmentCents)} · {loan.installmentsPaid}/{loan.installmentsTotal} pagas</b></div>
+                  <div className="summary-row"><span>Situação</span><b>{loan.status === "overdue" ? "PRESTAÇÃO EM ATRASO" : loan.missedInstallments > 0 ? `ATIVO · ${loan.missedInstallments} ATRASO(S) REGISTADO(S)` : "ATIVO"}</b></div>
+                </div>
+              ))}
+              {(!financeData?.loans.length) && <p className="demo-warning">O clube não tem empréstimos bancários.</p>}
+              <h3>PEDIR EMPRÉSTIMO</h3>
+              <div className="summary-row"><label htmlFor="loan-amount">MONTANTE (€)</label><input id="loan-amount" type="number" min="1000" max="100000" step="1000" value={loanAmount} onChange={(e) => setLoanAmount(e.target.value)} /></div>
+              <div className="summary-row"><label htmlFor="loan-installments">PRESTAÇÕES</label><select id="loan-installments" value={loanInstallments} onChange={(e) => setLoanInstallments(e.target.value)}><option value="4">4 jornadas</option><option value="8">8 jornadas</option><option value="12">12 jornadas</option></select></div>
+              <div className="summary-row"><span>Juros fixos totais</span><b>8%</b></div>
+              <div className="summary-row"><span>Prestação estimada</span><b>{money(Math.ceil((Number(loanAmount.replace(",", ".")) * 100 * 1.08) / Number(loanInstallments || 8)))}</b></div>
+              <button className="action-button" disabled={loanBusy || !selectedClub || !!financeData?.loans.some((loan) => loan.status !== "paid") || Number(loanAmount.replace(",", ".")) < 1000 || Number(loanAmount.replace(",", ".")) > 100000} onClick={requestLoan}>CONFIRMAR PEDIDO</button>
+              <p className="demo-warning">O banco cobra 8% de juros simples sobre o capital inicial. As prestações são tentadas no fim de cada jornada. Se o saldo for insuficiente, a prestação fica em atraso e não há débito nem juros compostos. Só é permitido um empréstimo ativo de cada vez.</p>
+              {financeData?.loanTransactions.length ? <table><thead><tr><th>MOVIMENTO</th><th>ÉPOCA</th><th>JORN.</th><th>VALOR</th></tr></thead><tbody>
+                {financeData.loanTransactions.map((entry) => <tr key={entry.id}><td>{entry.description}</td><td>{entry.seasonName ?? "—"}</td><td>{entry.round ?? "—"}</td><td>{entry.type === "disbursement" ? "+" : entry.type === "repayment" ? "−" : "EM FALTA · "}{money(entry.amountCents)}</td></tr>)}
+              </tbody></table> : null}
               <h2>ÚLTIMOS MOVIMENTOS</h2>
               {financeData?.transactions.length ? <table><thead><tr><th>ÉPOCA</th><th>JORN.</th><th>MOVIMENTO</th><th>VALOR</th></tr></thead><tbody>
                 {financeData.transactions.map((entry) => <tr key={entry.id}><td>{entry.seasonName}</td><td>{entry.round}</td><td>{entry.description}</td><td>{entry.type === "ticket_income" ? "+" : "−"}{money(entry.amountCents)}</td></tr>)}
