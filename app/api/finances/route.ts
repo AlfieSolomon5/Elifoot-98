@@ -9,7 +9,7 @@ export async function GET(request: NextRequest) {
   if (!clubId) return NextResponse.json({ message: "Indica o clube." }, { status: 400 });
 
   try {
-    const [club, totals, entries, investments] = await Promise.all([
+    const [club, totals, entries, investments, loans, loanTransactions] = await Promise.all([
       db.query(
         `SELECT id, name, budget_cents::text AS "balanceCents"
          FROM public.clubs WHERE id=$1`,
@@ -44,6 +44,26 @@ export async function GET(request: NextRequest) {
          ORDER BY created_at DESC LIMIT 20`,
         [clubId]
       ),
+      db.query(
+        `SELECT id,principal_cents::text AS "principalCents",
+                outstanding_cents::text AS "outstandingCents",
+                total_interest_cents::text AS "totalInterestCents",
+                installment_cents::text AS "installmentCents",
+                installments_total AS "installmentsTotal",
+                installments_paid AS "installmentsPaid",
+                missed_installments AS "missedInstallments",
+                interest_rate_bps AS "interestRateBps",status,created_at AS "createdAt"
+         FROM public.club_loans WHERE club_id=$1 ORDER BY created_at DESC LIMIT 20`,
+        [clubId]
+      ),
+      db.query(
+        `SELECT t.id,t.transaction_type AS type,t.amount_cents::text AS "amountCents",
+                t.description,t.round_no AS round,s.name AS "seasonName",t.created_at AS "createdAt"
+         FROM public.club_loan_transactions t
+         LEFT JOIN public.seasons s ON s.id=t.season_id
+         WHERE t.club_id=$1 ORDER BY t.created_at DESC LIMIT 50`,
+        [clubId]
+      ),
     ]);
     if (!club.rowCount) return NextResponse.json({ message: "Clube não encontrado." }, { status: 404 });
     const transactions = [...entries.rows, ...investments.rows]
@@ -52,7 +72,13 @@ export async function GET(request: NextRequest) {
     return NextResponse.json({
       status: "ok",
       club: club.rows[0],
-      totals: totals.rows[0],
+      totals: {
+        ...totals.rows[0],
+        debtCents: loans.rows.filter((loan) => loan.status !== "paid")
+          .reduce((sum, loan) => sum + BigInt(loan.outstandingCents), BigInt(0)).toString()
+      },
+      loans: loans.rows,
+      loanTransactions: loanTransactions.rows,
       transactions,
     });
   } catch (error) {
